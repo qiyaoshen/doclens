@@ -1,0 +1,13 @@
+# 项目元数据与直接依赖；精确安装版本由 uv.lock 记录。
+[project]
+name = "doclens"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    # 兼容协议客户端，实际调用 DeepSeek API。
+    "openai>=3.50.0",
+    # 校验图片格式和尺寸，当前不用于 OCR。
+    "pillow>=13.0.0",
+    # 从不纳入 Git 的本地 .env 读取配置。
+    "python-dotenv>=1.2.4",
+]
