@@ -1,0 +1,28 @@
+{
+  "requested_model": "deepseek-flash",
+  "returned_model": "deepseek-flash",
+  "answer": "2026-11-20",
+  "finish_reason": "stop",
+  "latency_seconds": 1.593,
+  "usage": {
+    "completion_tokens": 6,
+    "prompt_tokens": 353,
+    "total_tokens": 359,
+    "completion_tokens_details": null,
+    "prompt_tokens_details": {
+      "audio_tokens": null,
+      "cache_write_tokens": null,
+      "cached_tokens": 0,
+      "image_tokens": null,
+      "text_tokens": null
+    },
+    "prompt_cache_hit_tokens": 0,
+    "prompt_cache_miss_tokens": 353
+  },
+  "settings": {
+    "thinking": "disabled",
+    "max_tokens": 256,
+    "detail": "high",
+    "max_retries": 0
+  }
+}
