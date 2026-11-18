@@ -6,8 +6,9 @@
 
 ## 状态与阅读方式
 
-本文件包含**当前使用指南与目标设计**。截至本次核对，仓库 main 的基准提交为 `e5daf3e`：
-仅 `baseline.py` 的单图、单请求问答及本地输入校验已实现，并完成虚构样例的连接测试。
+本文件包含**当前使用指南与目标设计**。当前实现对应 [I01 迭代记录与交接](../ITERATIONS.md)：
+单图、单请求问答已拆为 `src/doclens/` 可复用模块，保留 `baseline.py` 入口；已加入离线单元与回归测试。
+虚构样例连接测试来自初始版本；本轮未重新调用付费 API。
 批量评测、裁剪/OCR、工具决策、恢复、可视化演示均未实现；目前没有 DocVQA 基准结果。
 
 在 draw.io / diagrams.net 中打开对应 `.drawio` 文件，使用底部页签切换：
@@ -60,7 +61,7 @@ DocLens 面向需要从单页文档中获取信息的使用者，以及比较文
 | B 固定查看与 C 自适应工具循环 | 待实现 |
 | DocVQA 数据准备、ANLS/EM 评分与对比报告 | 待实现；暂无基准结果 |
 | 候选区域和执行轨迹可视化演示 | 待实现 |
-| 自动化单元测试和回归测试套件 | 已有设计，尚未实现 |
+| 自动化单元测试和回归测试套件 | 已实现当前基线的 22 项离线测试；批量与工具测试待实现 |
 
 当前输入上限为 **20 MiB（含）**、单边 **8192 像素（含）**。校验针对文件内容而非扩展名。
 当前程序读取图片，不接受 PDF 或多页文档，也不执行本地 OCR。
@@ -93,6 +94,7 @@ uv sync --locked
 ```
 
 `uv sync --locked` 按锁文件同步环境，配置与锁文件不一致时会报错而不是自动改写锁文件。
+该命令也会以 editable 模式安装 `src/doclens/`，源码修改无需重复安装；入口或依赖变更后需重新同步。
 首次运行可能需要下载 Python 与依赖；详见 [uv 的锁定与同步说明](https://docs.astral.sh/uv/concepts/projects/sync/)。
 在 PyCharm 中选择仓库内的 `.venv/bin/python`，工作目录设为仓库根目录。
 
@@ -326,10 +328,32 @@ doclens/
 ├── baseline.py
 ├── pyproject.toml
 ├── uv.lock
+├── src/doclens/
+│   ├── __init__.py
+│   ├── cli.py
+│   ├── config.py
+│   ├── service.py
+│   ├── types.py
+│   ├── models/
+│   │   ├── __init__.py
+│   │   └── client.py
+│   └── tools/
+│       ├── __init__.py
+│       └── image.py
+├── tests/
+│   ├── __init__.py
+│   ├── unit/
+│   │   ├── __init__.py
+│   │   ├── test_config.py
+│   │   └── test_inputs.py
+│   └── regression/
+│       ├── __init__.py
+│       └── test_baseline.py
 ├── examples/
 │   ├── sample_document.png
 │   └── sample_response.json
 └── docs/
+    ├── ITERATIONS.md
     └── design/
         ├── README.zh-CN.md
         ├── README.en.md
@@ -338,32 +362,38 @@ doclens/
         └── images/                  # 6 PNGs
 ```
 
-- `baseline.py`：当前可执行入口；`image_input()` 校验并编码图片，`main()` 处理参数、请求和输出。
+- `baseline.py`：兼容入口，转交 `doclens.cli.main()`；仍可导入 `image_input()`。
+- `src/doclens/`：输入、配置、服务、模型适配与结果结构；不预先创建批量或工具策略空实现。
+- `tests/`：基线的离线单元与回归测试，使用临时图片和模拟响应。
+- `docs/ITERATIONS.md`：每轮改动、验证结果、限制与下一步的协作记录。
 - `pyproject.toml` / `uv.lock`：依赖声明及精确版本。更新依赖时通过 uv 更新锁文件，不手工修改锁文件。
 - `examples/`：虚构图片与历史连接测试输出，用于上手说明；不是 DocVQA 数据集。
 - `docs/design/`：双语指南、目标设计、可编辑图表和预览图片。
 - `.env`、`.venv/`、`.idea/`：本机配置、虚拟环境和 IDE 设置，未列入上面的可提交文件树。
 
-`src/doclens/`、`tests/`、`configs/`、`prompts/`、`manifests/`、`app/` 和 `runs/` 尚未建立。
-下面的文件规划是未来拆分方案，不能作为当前可用的命令或导入路径。
+`configs/`、`prompts/`、`manifests/`、`app/`、`runs/` 和 `tests/fixtures/` 尚未建立。
+当前可复用调用顺序为 `prepare_input(QAInput(...))` → `load_config()` → `answer_question(prepared, config)`。
+前一步只做本地校验；最后一步会发起一次计费请求并返回 `QAResult`，服务层不打印或自动保存。
+默认 `.env` 定位面向源码检出和 editable 安装；其他调用者可显式传入 `load_config(env_path=...)`。
+本轮不交付独立 wheel 安装后的自动配置发现。
 
 ## 计划的文件与主要接口
 
-以下路径相对于仓库根目录；除现有基线外，均为**待实现**，不要求一次性创建。
+以下路径相对于仓库根目录；已实现部分明确标注，其余均为**待实现**，不要求一次性创建。
 
 | 路径 | 主要功能 / 接口 |
 | --- | --- |
 | `baseline.py` | 保留当前参考入口：`image_input()`、`main()` |
-| `src/doclens/types.py` | QAInput、QAResult、Action、Observation、TraceEvent |
-| `src/doclens/config.py` | `load_config()`、`validate_config()`、`config_hash()` |
-| `src/doclens/cli.py` | `main()`；单题、批量与评测子命令 |
-| `src/doclens/service.py` | `answer_question(input, config)`，统一结果封装 |
-| `src/doclens/models/client.py` | `generate()`，模型协议适配及响应校验 |
+| `src/doclens/types.py` | 已有基线 QAInput、PreparedInput、QAResult；Action、Observation、TraceEvent 待实现 |
+| `src/doclens/config.py` | 已有 `ModelConfig` 构造校验、`load_config()`；实验配置校验与 `config_hash()` 待实现 |
+| `src/doclens/cli.py` | 已有单题 `main(argv=None)`；批量与评测子命令待实现 |
+| `src/doclens/service.py` | 已有 `prepare_input(QAInput)`、`answer_question(PreparedInput, ModelConfig)`，返回 QAResult |
+| `src/doclens/models/client.py` | 已有 `generate()`、`ModelRequestError`，保留基线响应处理 |
 | `src/doclens/control.py` | `authorize_call()`、`record_usage()`、`validate_action()` |
 | `src/doclens/strategies/single_pass.py` | `run()`，A |
 | `src/doclens/strategies/fixed_inspection.py` | `run()`，B |
 | `src/doclens/strategies/adaptive.py` | `run()`，C 的有界循环 |
-| `src/doclens/tools/image.py` | `load_image()`、`crop_region()`、`resize_image()` |
+| `src/doclens/tools/image.py` | 已有 `image_input()` 校验与编码；加载工具、裁剪和缩放接口待实现 |
 | `src/doclens/tools/ocr.py` | `extract_text()`，可选 OCR 后端 |
 | `src/doclens/data/docvqa.py` | `load_manifest()`、`to_qa_input()`，分离答案 |
 | `src/doclens/runner.py` | `run_batch()`、`resume_run()` |
@@ -372,10 +402,15 @@ doclens/
 | `src/doclens/evaluation/report.py` | `evaluate_run()`、`compare_runs()` |
 | `app/demo.py` | 图片、问题、答案、候选区域和执行轨迹演示 |
 | `configs/`、`prompts/`、`manifests/` | 可追踪配置、版本化提示词、样本编号清单 |
-| `tests/unit/`、`tests/regression/`、`tests/fixtures/` | 单元测试、固定回归及虚构样例 |
+| `tests/unit/`、`tests/regression/`、`tests/fixtures/` | 前两者已有基线测试；独立 fixtures 目录待需要时加入 |
 | `runs/<run_id>/` | 本地运行配置、逐题结果、事件与报告；不提交 Git |
 
 ## 数据结构
+
+当前基线仅实现：`QAInput(image_path, question)`、`PreparedInput(question, image_url, size)`，
+以及与历史 JSON 相同的 `QAResult(requested_model, returned_model, answer, finish_reason, latency_seconds, usage, settings)`。
+`ModelConfig` 仅含连接参数，API key 不参与默认 repr；不应将整个配置对象序列化到日志。
+下表是**后续目标结构**，其中同名类型将在评测阶段扩展或迁移；不是当前接口清单。
 
 | 结构 | 关键字段与约束 |
 | --- | --- |
@@ -414,7 +449,24 @@ doclens/
 迁移代码时保留原有 `--dry-run` 和虚构连接样例作为兼容性检查。
 在线回归是手动触发的、受预算限制的小规模开发集试跑；不要求模型逐字复现，
 不反复在保留验证集上调参。最终冻结实验再运行验证集。
-当前设计变更只做文档/XML 检查，不产生模型调用费用，也不宣称上述测试已实现。
+### 当前可执行的离线检查
+
+在仓库根目录执行：
+
+```bash
+uv run --locked python -m unittest discover -s tests -v
+```
+
+I01 已通过 22 项测试，覆盖图片格式/损坏/尺寸/大小、问题校验、配置优先级、官方地址限制、
+dry-run 不读配置、不发请求，及完整调用路径的参数、调用次数、JSON、错误和警告行为。
+新旧入口也在不同工作目录下执行 dry-run 验证。测试只用临时配置和 mock，不读取真实 `.env`、不产生模型费用。
+上述批量、恢复、坐标、工具与评测风险仍为后续测试计划，不能把基线测试通过视为这些能力已经实现。
+
+安装后也可使用短入口，行为与原命令一致：
+
+```bash
+uv run --locked doclens --image examples/sample_document.png --question "What is the meeting date?" --dry-run
+```
 
 ## 常见问题
 
@@ -451,11 +503,12 @@ doclens/
 
 反馈问题时附上：复现步骤、运行命令、Python 版本、模型名、错误码及已脱敏的日志。
 不要附 `.env`、API key 或完整请求体。能用虚构图片复现时优先提供虚构样例。
-当前没有自动测试套件，因此不要把 dry-run 或人工自检描述成已通过全部单元/回归测试。
+每轮开发都更新 [迭代与交接文档](../ITERATIONS.md)，记录范围、检查结果、限制和下一步；提交/PR 状态以 Git 为准。
+已有离线基线套件；新增功能须补充适用测试，不能以 dry-run 替代完整测试命令。
 
 ## 实施顺序与交付
 
-1. 将现有单次基线迁移为可复用模块，保持 A 的行为与设置。
+1. **I01 已实现**：将现有单次基线迁移为可复用模块，保持 A 的行为与设置，加入离线回归。
 2. 完成数据隔离、固定清单、批量运行、恢复与离线评分。
 3. 实现固定裁剪重读 B，先建立可比较结果。
 4. 实现 C 的有界工具循环，再接入 OCR 并评估增益。

@@ -6,9 +6,9 @@ Navigation: [Requirements](#project-goals-and-requirements) · [Status](#feature
 
 ## Status and reading guide
 
-This document covers **current usage and the target design**. The repository revision reviewed was `e5daf3e` on main.
-Only single-image, single-request QA and local input validation in `baseline.py` are implemented.
-The synthetic connection test has passed. Batch evaluation, crop/OCR tools, adaptive decisions,
+This document covers **current usage and the target design**. Current implementation is recorded in [I01 iteration notes and handoff](../ITERATIONS.md).
+Single-image, single-request QA now uses reusable modules in `src/doclens/`, preserving `baseline.py` and adding offline unit/regression tests.
+The synthetic connection test is historical; this iteration made no new billable model calls. Batch evaluation, crop/OCR tools, adaptive decisions,
 recovery and the interactive demo are not implemented; no DocVQA benchmark results exist yet.
 
 Open a `.drawio` file in draw.io / diagrams.net and switch between its three page tabs:
@@ -64,7 +64,7 @@ and business approval are outside the current scope.
 | B fixed inspection and C adaptive tool loop | Planned |
 | DocVQA preparation, ANLS/EM scoring and comparison reports | Planned; no benchmark results |
 | Candidate-region and trace demo | Planned |
-| Automated unit and regression suites | Designed, not implemented |
+| Automated unit and regression suites | 22 offline baseline tests implemented; batch/tool tests planned |
 
 Current limits are **at most 20 MiB** and **at most 8192 pixels per side**. Validation uses file content, not just the extension.
 The program reads an image; it does not accept PDFs/multi-page documents or run local OCR.
@@ -97,6 +97,7 @@ uv sync --locked
 ```
 
 `uv sync --locked` synchronizes from the lockfile and fails if it is inconsistent with project configuration instead of silently updating it.
+This also installs `src/doclens/` in editable mode: source edits need no reinstall; entry-point or dependency changes require another sync.
 The first run may download Python and dependencies; see [uv locking and syncing](https://docs.astral.sh/uv/concepts/projects/sync/).
 In PyCharm, select the repository's `.venv/bin/python` and set the working directory to the repository root.
 
@@ -346,10 +347,32 @@ doclens/
 ├── baseline.py
 ├── pyproject.toml
 ├── uv.lock
+├── src/doclens/
+│   ├── __init__.py
+│   ├── cli.py
+│   ├── config.py
+│   ├── service.py
+│   ├── types.py
+│   ├── models/
+│   │   ├── __init__.py
+│   │   └── client.py
+│   └── tools/
+│       ├── __init__.py
+│       └── image.py
+├── tests/
+│   ├── __init__.py
+│   ├── unit/
+│   │   ├── __init__.py
+│   │   ├── test_config.py
+│   │   └── test_inputs.py
+│   └── regression/
+│       ├── __init__.py
+│       └── test_baseline.py
 ├── examples/
 │   ├── sample_document.png
 │   └── sample_response.json
 └── docs/
+    ├── ITERATIONS.md
     └── design/
         ├── README.zh-CN.md
         ├── README.en.md
@@ -358,32 +381,38 @@ doclens/
         └── images/                  # 6 PNGs
 ```
 
-- `baseline.py`: current executable entry point; `image_input()` validates/encodes the image and `main()` handles arguments, the request and output.
+- `baseline.py`: compatibility entry delegating to `doclens.cli.main()`; `image_input()` remains importable.
+- `src/doclens/`: input, configuration, service, model adapter and result types; no speculative batch/tool strategy stubs.
+- `tests/`: offline baseline unit/regression tests using temporary images and mock responses.
+- `docs/ITERATIONS.md`: changes, checks, limitations and next steps for each iteration.
 - `pyproject.toml` / `uv.lock`: dependency declarations and exact versions. Update the lockfile through uv rather than editing it manually.
 - `examples/`: synthetic image and historical connection-test output for onboarding, not a DocVQA dataset.
 - `docs/design/`: bilingual guides, target design, editable diagrams and preview images.
 - `.env`, `.venv/`, `.idea/`: machine-local configuration, environment and IDE settings, excluded from the committable tree above.
 
-`src/doclens/`, `tests/`, `configs/`, `prompts/`, `manifests/`, `app/` and `runs/` do not exist yet.
-The following file plan describes future decomposition, not currently available commands or import paths.
+`configs/`, `prompts/`, `manifests/`, `app/`, `runs/` and `tests/fixtures/` do not exist yet.
+The reusable call sequence is `prepare_input(QAInput(...))` → `load_config()` → `answer_question(prepared, config)`.
+Preparation is local; the final step makes one billable request and returns `QAResult` without printing or persisting it.
+Default `.env` discovery targets a source checkout with an editable install; other callers can supply `load_config(env_path=...)`.
+Automatic configuration discovery after a standalone wheel installation is outside this iteration.
 
 ## Planned files and interfaces
 
-Paths below are repository-relative. Apart from the existing baseline, these are **planned** and should be added incrementally.
+Paths below are repository-relative. Implemented portions are marked explicitly; everything else is **planned** and should be added incrementally.
 
 | Path | Responsibility / principal interface |
 | --- | --- |
 | `baseline.py` | Existing reference entry point: `image_input()`, `main()` |
-| `src/doclens/types.py` | QAInput, QAResult, Action, Observation, TraceEvent |
-| `src/doclens/config.py` | `load_config()`, `validate_config()`, `config_hash()` |
-| `src/doclens/cli.py` | `main()`; single-question, batch and evaluation commands |
-| `src/doclens/service.py` | `answer_question(input, config)`; common result assembly |
-| `src/doclens/models/client.py` | `generate()`; provider adaptation and response validation |
+| `src/doclens/types.py` | Baseline QAInput, PreparedInput, QAResult implemented; Action, Observation, TraceEvent planned |
+| `src/doclens/config.py` | ModelConfig construction validation and `load_config()` implemented; experiment validation and `config_hash()` planned |
+| `src/doclens/cli.py` | Single-question `main(argv=None)` implemented; batch/evaluation commands planned |
+| `src/doclens/service.py` | `prepare_input(QAInput)` and `answer_question(PreparedInput, ModelConfig)` returning QAResult implemented |
+| `src/doclens/models/client.py` | `generate()` and `ModelRequestError` implemented, preserving baseline response handling |
 | `src/doclens/control.py` | `authorize_call()`, `record_usage()`, `validate_action()` |
 | `src/doclens/strategies/single_pass.py` | `run()`; strategy A |
 | `src/doclens/strategies/fixed_inspection.py` | `run()`; strategy B |
 | `src/doclens/strategies/adaptive.py` | `run()`; bounded strategy C loop |
-| `src/doclens/tools/image.py` | `load_image()`, `crop_region()`, `resize_image()` |
+| `src/doclens/tools/image.py` | `image_input()` validation/encoding implemented; load/crop/resize tool interfaces planned |
 | `src/doclens/tools/ocr.py` | `extract_text()`; optional OCR backend |
 | `src/doclens/data/docvqa.py` | `load_manifest()`, `to_qa_input()`; separate references |
 | `src/doclens/runner.py` | `run_batch()`, `resume_run()` |
@@ -392,10 +421,15 @@ Paths below are repository-relative. Apart from the existing baseline, these are
 | `src/doclens/evaluation/report.py` | `evaluate_run()`, `compare_runs()` |
 | `app/demo.py` | Demo of image, question, answer, candidate regions and trace |
 | `configs/`, `prompts/`, `manifests/` | Tracked configuration, versioned prompts and sample ID manifests |
-| `tests/unit/`, `tests/regression/`, `tests/fixtures/` | Unit checks, fixed regressions and synthetic examples |
+| `tests/unit/`, `tests/regression/`, `tests/fixtures/` | Baseline tests implemented in the first two; standalone fixtures directory planned when needed |
 | `runs/<run_id>/` | Local configurations, per-sample results, events and reports; excluded from Git |
 
 ## Data structures
+
+The baseline currently implements `QAInput(image_path, question)`, `PreparedInput(question, image_url, size)`
+and `QAResult(requested_model, returned_model, answer, finish_reason, latency_seconds, usage, settings)`, matching historical JSON.
+`ModelConfig` contains connection settings; its API key is excluded from default repr. Do not serialize the entire config into logs.
+The table below describes **target structures**. Existing types will be expanded or migrated during evaluation work; this is not the current API inventory.
 
 | Structure | Key fields and constraints |
 | --- | --- |
@@ -435,7 +469,24 @@ coordinates and output fields. Preserve the current `--dry-run` and synthetic co
 Online regression is manually triggered on a small, budget-limited development set; it does not require exact
 model wording or repeatedly tune against the held-out validation set.
 Run the validation experiment after freezing the design.
-This documentation change only validates documents/XML, incurs no model charges and does not claim these tests are implemented.
+### Available offline checks
+
+Run from the repository root:
+
+```bash
+uv run --locked python -m unittest discover -s tests -v
+```
+
+I01 passed 22 tests covering image content/corruption/dimensions/size, question validation, configuration precedence,
+endpoint restrictions, dry-run without configuration or requests, and full-path request parameters, call counts, JSON, errors and warnings.
+Both entry points are also checked using dry-run from another working directory. Tests use temporary config and mocks;
+they do not read the real `.env` or incur model charges. Batch, recovery, coordinates, tools and evaluation remain future test work.
+
+After installation, this optional short entry point has the same behavior:
+
+```bash
+uv run --locked doclens --image examples/sample_document.png --question "What is the meeting date?" --dry-run
+```
 
 ## Troubleshooting
 
@@ -472,11 +523,12 @@ Suggested daily workflow:
 
 When reporting a problem, include reproduction steps, command, Python version, model name, error code and sanitized logs.
 Do not attach `.env`, API keys or complete request bodies. Prefer synthetic images when they reproduce the issue.
-No automated test suite exists yet: dry-run or manual checks must not be described as passing all unit/regression tests.
+Update the [iteration and handoff notes](../ITERATIONS.md) with scope, validation, limitations and next steps for each iteration; Git is authoritative for commit/PR status.
+The offline baseline suite exists; add relevant tests for new features rather than substituting dry-run for the test command.
 
 ## Implementation sequence and deliverables
 
-1. Refactor the baseline into reusable modules while preserving A's behavior and settings.
+1. **I01 implemented:** Refactor the baseline into reusable modules while preserving A's behavior/settings and add offline regression tests.
 2. Add reference isolation, fixed manifests, batch execution, recovery and offline scoring.
 3. Implement fixed crop-and-re-answer B and establish comparable results.
 4. Implement C's bounded tool loop, then integrate OCR and measure its contribution.

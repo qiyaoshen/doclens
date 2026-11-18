@@ -11,3 +11,15 @@ dependencies = [
     # 从不纳入 Git 的本地 .env 读取配置。
     "python-dotenv>=1.2.4",
 ]
+
+# 将 src/doclens 安装为可导入的本地包；uv sync 默认使用 editable 模式。
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/doclens"]
+
+# 可选短命令；原来的 python baseline.py 入口仍然可用。
+[project.scripts]
+doclens = "doclens.cli:main"
