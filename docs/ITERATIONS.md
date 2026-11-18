@@ -10,14 +10,15 @@
 
 - 当前迭代：**I01 — 可复用单次问答基线**，本地实现与离线验证完成。
 - 开发分支：`refactor/reusable-baseline`；起点：`67fe82d`（双语指南与简化图表）。
-- 本次交接时尚未提交/推送，由开发者先检查 diff，再通过 PyCharm 或 Git 提交、推送并发起 PR。
+- 2026-11-19 已核对：实现提交 [`1432b1b`](https://github.com/qiyaoshen/doclens/commit/1432b1b8a0e60d96072faf49d0a62fe6ad90afff) 已推送，远端任务分支与本地提交一致；尚未查到对应 PR，下一步补交本次状态记录后创建 PR。
 - 当前能力：单张图片 + 问题 → 一次模型请求 → JSON；或纯本地 `--dry-run`。
 - 下一轮建议：**I02 — DocVQA 数据契约与离线评分**；先用虚构数据验证答案隔离和指标，再接真实数据。
 - 暂无真实 DocVQA 实验结果；无批量、恢复、OCR、裁剪、自适应重读或演示页面。
 - 负责人：当前由 Qiyao Shen 初步开发；Yuyang Dong 的后续分工在 Issue/PR 中确认。
 
 **English handoff:** I01 modularizes the existing baseline and adds 22 offline tests while preserving its CLI,
-request settings and JSON. Local implementation is ready for review; commit/push are left to the developer.
+request settings and JSON. Implementation commit `1432b1b` was verified on the remote task branch on 2026-11-19.
+No matching PR was found; commit this handoff update, push, then open a PR for review.
 No new model calls or benchmark claims. Next: isolated DocVQA inputs/references and offline scoring before batch execution.
 
 ## I01 — 可复用单次问答基线（2026-11-14）
