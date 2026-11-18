@@ -8,20 +8,110 @@
 
 ## 接手时先看 / Current handoff
 
-- 当前迭代：**I01 — 可复用单次问答基线**，本地实现与离线验证完成。
-- 开发分支：`refactor/reusable-baseline`；起点：`67fe82d`（双语指南与简化图表）。
-- 2026-11-19 已核对：实现提交 [`1432b1b`](https://github.com/qiyaoshen/doclens/commit/1432b1b8a0e60d96072faf49d0a62fe6ad90afff) 已推送，远端任务分支与本地提交一致；尚未查到对应 PR，下一步补交本次状态记录后创建 PR。
-- 当前能力：单张图片 + 问题 → 一次模型请求 → JSON；或纯本地 `--dry-run`。
-- 下一轮建议：**I02 — DocVQA 数据契约与离线评分**；先用虚构数据验证答案隔离和指标，再接真实数据。
-- 暂无真实 DocVQA 实验结果；无批量、恢复、OCR、裁剪、自适应重读或演示页面。
-- 负责人：当前由 Qiyao Shen 初步开发；Yuyang Dong 的后续分工在 Issue/PR 中确认。
+- I01 已通过 [PR #3](https://github.com/qiyaoshen/doclens/pull/3) 合并至 `8a68c92`。
+- 当前迭代：**I03 — 固定清单与顺序批量基线**，本地实现与 63 项离线测试完成。
+- 分支：`feat/baseline-batch-runner`；起点仍为 `8a68c92`。I02 尚未提交，本分支保留 I02 全部改动并继续 I03，两个迭代都待开发者检查、提交与推送。
+- 当前能力：原单题入口；DocVQA 答案隔离；ANLS/EM；固定清单；调用次数上限；顺序运行/状态保存/保守恢复；离线生成预测与报告。
+- 开发者已完成 `sample-i03` 单题真实 DeepSeek 调用，2026-11-19 核验通过：答案 2026-11-20，ANLS=EM=1.0；真实 DocVQA 数据尚未下载，暂无基准结果。
+- 下一步：检查并提交当前 I02/I03 改动；随后获取真实 DocVQA 数据、完成固定小规模基线，再进入 I04 固定裁剪。
+- 当前由 Qiyao Shen 初步开发；Yuyang Dong 后续分工通过 Issue/PR 确认。
 
-**English handoff:** I01 modularizes the existing baseline and adds 22 offline tests while preserving its CLI,
-request settings and JSON. Implementation commit `1432b1b` was verified on the remote task branch on 2026-11-19.
-No matching PR was found; commit this handoff update, push, then open a PR for review.
-No new model calls or benchmark claims. Next: isolated DocVQA inputs/references and offline scoring before batch execution.
+**English handoff:** I01 is merged at `8a68c92`. I03 is implemented on `feat/baseline-batch-runner`, retaining the still-uncommitted I02 changes.
+All 63 offline tests pass. The developer also completed one real DeepSeek request on the synthetic image; saved artifacts were verified on 2026-11-19 (ANLS=EM=1.0). Review/commit/push remain pending. No real DocVQA benchmark has been run.
+Next: commit the current work, then prepare a small real-data baseline before fixed inspection.
+
+## I03 — 固定清单与顺序批量基线（2026-11-19）
+
+### 本轮变化
+
+| 模块 | 改动 |
+| --- | --- |
+| data/manifest.py | 显式选择题号/顺序，固定问题、图片尺寸/摘要、源标注摘要；无参考答案；请求前复查图片 |
+| storage.py | 临时写入、刷盘、原子替换、内容摘要和 macOS/Linux 进程锁 |
+| runner.py | freeze/run/score；默认预检；显式 --execute 才请求模型；逐题预留额度、保存前后状态，恢复跳过终态与不明请求 |
+| 模型错误 | ModelRequestError 新增 HTTP 状态码与结果不明标记；原单题错误文字、请求参数与 JSON 保持兼容 |
+| 评分与汇总 | 按冻结清单评分；重建 predictions/report；记录已知 token 小计、未知用量次数、已观察耗时与停止原因 |
+| 文档 | 更新双语指南及实验运行说明，记录 I02 与 I03 尚未提交的状态 |
+
+### 验证
+
+```bash
+uv run --locked python -m unittest discover -s tests -v
+git diff --check
+```
+
+- **63 项离线测试通过**：I01 22 项、I02 21 项、I03 20 项。
+- 新增覆盖：调用上限跨恢复保留、未知请求不重发、终态跳过、图片/配置/代码变更拒绝恢复、状态损坏、并发锁。
+- 验证请求前保存失败时没有调用，请求后保存失败时不运行下一题，恢复时不重发未持久化响应的题。
+- 验证真实模型适配器对模拟 SDK 连接错误的分类；未使用真实密钥、未产生 API 费用。
+- 评分仅统计选中清单的全部题目，不需要图片或账号；原 I01/I02 行为回归通过。
+
+### 开发者真实试跑核验（2026-11-19）
+
+- 运行：`sample-i03`，虚构会议通知图片，问题为会议日期，清单仅题号 1。
+- 官方 DeepSeek endpoint；请求/返回模型均为 `deepseek-flash`；一次预留调用，一条完成响应，无自动重试。
+- 答案 `2026-11-20`，finish_reason=`stop`；ANLS=1.0、EM=1.0，分母为 1。
+- 返回用量：prompt=353、completion=6、total=359 tokens，其中 prompt cache hit=128、miss=225。
+- 记录请求耗时与题目处理耗时均为 1.043 秒；金额未估算，未核对平台账单。
+- 核验 state 校验摘要、冻结清单、图片/源标注/源码摘要、预测文件和重新计算的报告均一致。
+- 核验过程未加载真实账号配置、未重复请求；完整运行文件仍位于忽略的 `/runs/` 下，不提交 Git。
+- 这证明一次真实请求、落盘和评分流程已跑通，不代表真实 DocVQA 数据集的准确率。
+
+### 限制与交接
+
+1. 当前仅小规模顺序基线，尚无并发、工具调用或策略配对报告。状态文件逐题整体改写。
+2. 硬限制调用预留次数和单次最大输出 token；不限制全局 token 或人民币金额。缺失用量保留未知，金额为 null。
+3. in_progress 恢复为 needs_review，已预留额度不回退；不明请求可能实际尚未发送，也可能已经计费，需人工核查。
+4. 恢复必须使用相同清单、图片、模型/预算、Python 与源码/依赖摘要。改变预算或代码需明确另开新实验，不自动重跑失败样本。
+5. `.lock` 文件可保留，锁由操作系统管理；目前支持 macOS/Linux。派生报告可能在续跑后过期，须重新 score。
+6. 单题虚构图片的真实调用已核验，真实 DocVQA 数据尚未验证；该结果不属于数据集基准实验。
+
+## I02 — DocVQA 数据契约与离线评分（2026-11-19）
+
+本迭代尚未单独提交；改动随 I03 保留。以下为 I02 完成时的范围与限制，最新状态见上文。
+
+### 本轮改了什么
+
+| 部分 | 变化与目的 |
+| --- | --- |
+| 数据适配 | `data/docvqa.py` 从原版单页 JSON 分别构造 QASample/QAInput 和 ReferenceRecord，模型不接收 answers |
+| 指标 | `evaluation/metrics.py` 实现字符编辑距离、严格 0.5 阈值 ANLS、独立规范化规则 EM，多参考取最佳匹配 |
+| 报告 | `evaluation/report.py` 对齐全部参考编号，输出总分、状态计数及逐题分数；缺失、失败、截断、拒答不会从分母消失 |
+| 离线入口 | `python -m doclens.evaluation` 读取标注和已有预测，无需密钥，不调用模型 |
+| 测试数据 | fixtures 增加人工构造的 3 题标注和 2 条预测，复用虚构会议图片；不是实际 DocVQA 数据 |
+| 文档与仓库 | 新增数据/评分说明，同步双语指南；忽略根目录 data/、runs/，避免提交真实数据与运行输出 |
+
+没有修改 I01 的单次问答命令、JSON 或付费请求设置；未增加依赖、未修改图表。
+原版 DocVQA 格式、论文指标用途和公开参考实现已查阅，链接与精确口径见[数据说明](data/README.md)。
+ANLS 的公开参考采用 lower-only 和距离严格小于 0.5；EM 本项目采用 lower+strip。
+尚未与 RRC 官方服务器对跑，不宣称官方排行榜一致性认证。
+
+### 验证结果
+
+```bash
+uv run --locked python -m unittest discover -s tests -v
+uv run --locked python -m doclens.evaluation --annotations tests/fixtures/docvqa_synthetic.json --predictions tests/fixtures/predictions_synthetic.json
+git diff --check
+```
+
+- **43 项测试通过**：保留 I01 的 22 项，新增 21 项（数据边界 8、指标 5、评测回归 8）。
+- 模拟请求验证修改/移除参考答案不会改变推理输入或请求；离线命令不读取真实配置、不调用 API。
+- 评分样例结果：3 题、2 条预测，completed=1、abstained=1、not_run=1；ANLS=EM=1/3。
+- 阈值等于 0.5、Unicode 编辑距离、空值、多答案、路径穿越/符号链接、重复/未知编号和全题分母均有测试。
+- 以上仅验证实现；没有重新进行真实连接测试，没有真实数据集准确率或成本结果。
+
+### 限制与下一步
+
+1. 标注文件的全部题目作为本轮分母；冻结清单、哈希与配置/数据版本自动持久化留到 I03。
+2. 本轮只支持原版单页 DocVQA JSON，不支持多页版、2026 新竞赛、Parquet 或自动下载。
+3. 参考答案缺失时输入仍可用于推理，但不能离线评分；真实下载/版本核对尚待执行。
+4. 分数输入是 DocLens 内部预测格式；不是竞赛提交文件。无自动结果保存、成本汇总、策略对比或修正率。
+5. UNKNOWN 被定义为项目拒答标记并计零；单次基线的截断/空响应在评分中判 failed，不依赖旧 CLI 的退出码。
+6. 下一轮先制定固定子集与运行预算，再开发批量和恢复；需要真实数据时按数据说明获取并记录来源/校验值。
 
 ## I01 — 可复用单次问答基线（2026-11-14）
+
+已通过 [PR #3](https://github.com/qiyaoshen/doclens/pull/3) 合并至 `8a68c92`。以下保留该迭代当时的范围和限制，后续进展见 I02。
 
 ### 本轮改了什么
 
@@ -81,6 +171,8 @@ git diff --check
 这是后续任务拆分，不表示已完成或已分配给某位成员。
 
 ## 既有里程碑
+
+- `8a68c92` / [PR #3](https://github.com/qiyaoshen/doclens/pull/3)：I01 模块化基线与 22 项离线测试。
 
 - `e5daf3e` / [PR #1](https://github.com/qiyaoshen/doclens/pull/1)：初始单次问答基线；历史连接样例保存在 `examples/`。
 - `67fe82d` / [PR #2](https://github.com/qiyaoshen/doclens/pull/2)：双语使用/设计指南、可编辑图表与 PNG、根目录导航。

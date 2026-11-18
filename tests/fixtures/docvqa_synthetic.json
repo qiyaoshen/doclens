@@ -1,0 +1,32 @@
+{
+  "dataset_name": "docvqa",
+  "dataset_split": "synthetic",
+  "dataset_version": "doclens-i02-v1",
+  "data": [
+    {
+      "questionId": 1,
+      "question": "What is the meeting date?",
+      "image": "sample_document.png",
+      "answers": [
+        "2026-11-20"
+      ]
+    },
+    {
+      "questionId": 2,
+      "question": "What is the room number?",
+      "image": "sample_document.png",
+      "answers": [
+        "305",
+        "Room 305"
+      ]
+    },
+    {
+      "questionId": 3,
+      "question": "What is the status?",
+      "image": "sample_document.png",
+      "answers": [
+        "Confirmed"
+      ]
+    }
+  ]
+}

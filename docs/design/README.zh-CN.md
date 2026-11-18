@@ -6,10 +6,12 @@
 
 ## 状态与阅读方式
 
-本文件包含**当前使用指南与目标设计**。当前实现对应 [I01 迭代记录与交接](../ITERATIONS.md)：
+本文件包含**当前使用指南与目标设计**。当前实现对应 [I03 迭代记录与交接](../ITERATIONS.md)：
 单图、单请求问答已拆为 `src/doclens/` 可复用模块，保留 `baseline.py` 入口；已加入离线单元与回归测试。
-虚构样例连接测试来自初始版本；本轮未重新调用付费 API。
-批量评测、裁剪/OCR、工具决策、恢复、可视化演示均未实现；目前没有 DocVQA 基准结果。
+保留初始连接样例；I03 已由开发者完成一次虚构图片真实调用，保存与评分核验通过，详见交接记录。
+I02 已加入原版单页 DocVQA 适配、答案隔离及离线 ANLS/EM 汇总；[数据与评分说明](../data/README.md)。
+I03 已加入固定清单、小规模顺序批量基线、调用上限、原子状态保存/恢复和清单评分，见[实验运行说明](../experiments/README.md)。
+裁剪/OCR、工具决策及演示未实现；目前没有真实 DocVQA 基准结果。
 
 在 draw.io / diagrams.net 中打开对应 `.drawio` 文件，使用底部页签切换：
 1. 核心架构；
@@ -54,14 +56,14 @@ DocLens 面向需要从单页文档中获取信息的使用者，以及比较文
 | --- | --- |
 | JPEG / PNG / WebP 单图输入与非空问题校验 | 已实现 |
 | 文件大小和尺寸限制、`--dry-run` 本地检查 | 已实现 |
-| DeepSeek 官方接口单次问答 | 已实现；已有一次虚构样例连接测试 |
+| DeepSeek 官方接口单次问答 | 已实现；初始连接与 I03 单题真实运行均已验证 |
 | 答案、模型、结束原因、耗时和用量 JSON 输出 | 已实现，输出到终端 |
-| 自动保存结果、批量调度与中断恢复 | 待实现 |
+| 自动保存结果、批量调度与中断恢复 | 已有单次基线顺序运行、调用次数上限与保守恢复；并发及全局 token/金额上限待实现 |
 | 区域定位、裁剪/缩放与 OCR | 待实现 |
 | B 固定查看与 C 自适应工具循环 | 待实现 |
-| DocVQA 数据准备、ANLS/EM 评分与对比报告 | 待实现；暂无基准结果 |
+| DocVQA 数据准备、ANLS/EM 评分与对比报告 | 已有 JSON 适配、答案隔离和单次基线离线评分；固定清单已实现；真实数据验证与策略对比待实现 |
 | 候选区域和执行轨迹可视化演示 | 待实现 |
-| 自动化单元测试和回归测试套件 | 已实现当前基线的 22 项离线测试；批量与工具测试待实现 |
+| 自动化单元测试和回归测试套件 | 已实现基线、数据与评分的 63 项离线测试；包含批量/恢复，工具测试待实现 |
 
 当前输入上限为 **20 MiB（含）**、单边 **8192 像素（含）**。校验针对文件内容而非扩展名。
 当前程序读取图片，不接受 PDF 或多页文档，也不执行本地 OCR。
@@ -302,7 +304,7 @@ B 正常路径需要三次模型调用；预算不满足时属于受限样本，
 主表使用固定清单的全部样本作为分母：缺失/无有效答案记为零；受限但保留了有效答案的
 样本按其实际最终答案评分，并单独报告状态。另报执行完成率、有效答案覆盖率、
 模型拒答率、失败率、待核查和未运行数量，避免只选成功样本造成偏差。
-ANLS 按原始 DocVQA 的评测约定实现并核对；EM 的规范化规则必须明确、固定并与 ANLS 区分。
+I02 已冻结 ANLS 与 EM 的不同规范化规则，并对照公开参考实现和手算样例验证，详见[评分口径](../data/README.md)。尚未与官方服务器对跑。
 
 纠错率定义为“初答错误中最终变对的比例”，误改率定义为“初答正确中最终变错的比例”；
 初期以冻结 EM 判定对错，并同时报告分子、分母及无有效初答的数量。
@@ -321,45 +323,72 @@ ANLS 按原始 DocVQA 的评测约定实现并核对；EM 的规范化规则必�
 
 ```text
 doclens/
-├── README.md
-├── .env.example
-├── .gitignore
-├── .python-version
-├── baseline.py
-├── pyproject.toml
-├── uv.lock
-├── src/doclens/
-│   ├── __init__.py
-│   ├── cli.py
-│   ├── config.py
-│   ├── service.py
-│   ├── types.py
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── client.py
-│   └── tools/
+├── src/
+│   └── doclens/
+│       ├── data/
+│       │   ├── __init__.py
+│       │   ├── docvqa.py
+│       │   └── manifest.py
+│       ├── evaluation/
+│       │   ├── __init__.py
+│       │   ├── __main__.py
+│       │   ├── metrics.py
+│       │   └── report.py
+│       ├── models/
+│       │   ├── __init__.py
+│       │   └── client.py
+│       ├── tools/
+│       │   ├── __init__.py
+│       │   └── image.py
 │       ├── __init__.py
-│       └── image.py
+│       ├── cli.py
+│       ├── config.py
+│       ├── runner.py
+│       ├── service.py
+│       ├── storage.py
+│       └── types.py
 ├── tests/
-│   ├── __init__.py
+│   ├── fixtures/
+│   │   ├── docvqa_synthetic.json
+│   │   └── predictions_synthetic.json
+│   ├── regression/
+│   │   ├── __init__.py
+│   │   ├── test_baseline.py
+│   │   ├── test_evaluation.py
+│   │   └── test_runner.py
 │   ├── unit/
 │   │   ├── __init__.py
 │   │   ├── test_config.py
-│   │   └── test_inputs.py
-│   └── regression/
-│       ├── __init__.py
-│       └── test_baseline.py
-├── examples/
-│   ├── sample_document.png
-│   └── sample_response.json
-└── docs/
-    ├── ITERATIONS.md
-    └── design/
-        ├── README.zh-CN.md
-        ├── README.en.md
-        ├── doclens.zh-CN.drawio
-        ├── doclens.en.drawio
-        └── images/                  # 6 PNGs
+│   │   ├── test_docvqa.py
+│   │   ├── test_inputs.py
+│   │   └── test_metrics.py
+│   └── __init__.py
+├── docs/
+│   ├── data/
+│   │   └── README.md
+│   ├── design/
+│   │   ├── images/
+│   │   │   ├── architecture.en.png
+│   │   │   ├── architecture.zh-CN.png
+│   │   │   ├── experiments.en.png
+│   │   │   ├── experiments.zh-CN.png
+│   │   │   ├── workflow.en.png
+│   │   │   └── workflow.zh-CN.png
+│   │   ├── README.en.md
+│   │   ├── README.zh-CN.md
+│   │   ├── doclens.en.drawio
+│   │   └── doclens.zh-CN.drawio
+│   ├── experiments/
+│   │   └── README.md
+│   └── ITERATIONS.md
+├── examples/                  # sample_document.png, sample_response.json
+├── baseline.py
+├── pyproject.toml
+├── uv.lock
+├── .env.example
+├── .gitignore
+├── .python-version
+└── README.md
 ```
 
 - `baseline.py`：兼容入口，转交 `doclens.cli.main()`；仍可导入 `image_input()`。
@@ -371,7 +400,7 @@ doclens/
 - `docs/design/`：双语指南、目标设计、可编辑图表和预览图片。
 - `.env`、`.venv/`、`.idea/`：本机配置、虚拟环境和 IDE 设置，未列入上面的可提交文件树。
 
-`configs/`、`prompts/`、`manifests/`、`app/`、`runs/` 和 `tests/fixtures/` 尚未建立。
+`configs/`、`prompts/`、`manifests/`、`app/` 尚未建立；`runs/` 为本地生成且忽略的实验目录；`tests/fixtures/` 已有虚构数据。
 当前可复用调用顺序为 `prepare_input(QAInput(...))` → `load_config()` → `answer_question(prepared, config)`。
 前一步只做本地校验；最后一步会发起一次计费请求并返回 `QAResult`，服务层不打印或自动保存。
 默认 `.env` 定位面向源码检出和 editable 安装；其他调用者可显式传入 `load_config(env_path=...)`。
@@ -386,7 +415,7 @@ doclens/
 | `baseline.py` | 保留当前参考入口：`image_input()`、`main()` |
 | `src/doclens/types.py` | 已有基线 QAInput、PreparedInput、QAResult；Action、Observation、TraceEvent 待实现 |
 | `src/doclens/config.py` | 已有 `ModelConfig` 构造校验、`load_config()`；实验配置校验与 `config_hash()` 待实现 |
-| `src/doclens/cli.py` | 已有单题 `main(argv=None)`；批量与评测子命令待实现 |
+| `src/doclens/cli.py` | 已有单题 `main(argv=None)`；批量和评分使用 runner / evaluation 独立模块入口 |
 | `src/doclens/service.py` | 已有 `prepare_input(QAInput)`、`answer_question(PreparedInput, ModelConfig)`，返回 QAResult |
 | `src/doclens/models/client.py` | 已有 `generate()`、`ModelRequestError`，保留基线响应处理 |
 | `src/doclens/control.py` | `authorize_call()`、`record_usage()`、`validate_action()` |
@@ -395,21 +424,24 @@ doclens/
 | `src/doclens/strategies/adaptive.py` | `run()`，C 的有界循环 |
 | `src/doclens/tools/image.py` | 已有 `image_input()` 校验与编码；加载工具、裁剪和缩放接口待实现 |
 | `src/doclens/tools/ocr.py` | `extract_text()`，可选 OCR 后端 |
-| `src/doclens/data/docvqa.py` | `load_manifest()`、`to_qa_input()`，分离答案 |
-| `src/doclens/runner.py` | `run_batch()`、`resume_run()` |
-| `src/doclens/storage.py` | `write_atomic()`、`load_state()`、`append_event()` |
-| `src/doclens/evaluation/metrics.py` | `anls()`、`exact_match()`、`revision_rates()` |
-| `src/doclens/evaluation/report.py` | `evaluate_run()`、`compare_runs()` |
+| `src/doclens/data/docvqa.py` | 已有 QASample、ReferenceRecord、`load_inputs()`、`load_references()`；固定清单由 data/manifest.py 实现 |
+| `src/doclens/data/manifest.py` | 已有 `freeze_manifest()`、`load_manifest()`、`preflight()`；题号/顺序及图片摘要 |
+| `src/doclens/runner.py` | 已有 `run_batch(resume=...)`、`score_run()`、`load_state()`；freeze/run/score 命令 |
+| `src/doclens/storage.py` | 已有原子 JSON、校验摘要与进程锁；事件随 state 整体保存，不单独追加日志 |
+| `src/doclens/evaluation/metrics.py` | 已有 `levenshtein()`、`anls()`、`exact_match()`；修正率待实现 |
+| `src/doclens/evaluation/report.py` | 已有 Prediction、`from_baseline()`、`load_predictions()`、`evaluate_run()`；策略对比待实现 |
+| `src/doclens/evaluation/__main__.py` | 已有 `python -m doclens.evaluation` 离线命令 |
 | `app/demo.py` | 图片、问题、答案、候选区域和执行轨迹演示 |
 | `configs/`、`prompts/`、`manifests/` | 可追踪配置、版本化提示词、样本编号清单 |
-| `tests/unit/`、`tests/regression/`、`tests/fixtures/` | 前两者已有基线测试；独立 fixtures 目录待需要时加入 |
+| `tests/unit/`、`tests/regression/`、`tests/fixtures/` | 已有基线、数据/评分测试与虚构标注/预测 |
 | `runs/<run_id>/` | 本地运行配置、逐题结果、事件与报告；不提交 Git |
 
 ## 数据结构
 
-当前基线仅实现：`QAInput(image_path, question)`、`PreparedInput(question, image_url, size)`，
+当前基线实现：`QAInput(image_path, question)`、`PreparedInput(question, image_url, size)`，
 以及与历史 JSON 相同的 `QAResult(requested_model, returned_model, answer, finish_reason, latency_seconds, usage, settings)`。
 `ModelConfig` 仅含连接参数，API key 不参与默认 repr；不应将整个配置对象序列化到日志。
+I02 另有 QASample、ReferenceRecord 和 Prediction，详见[数据接口](../data/README.md)。
 下表是**后续目标结构**，其中同名类型将在评测阶段扩展或迁移；不是当前接口清单。
 
 | 结构 | 关键字段与约束 |
@@ -457,10 +489,10 @@ doclens/
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-I01 已通过 22 项测试，覆盖图片格式/损坏/尺寸/大小、问题校验、配置优先级、官方地址限制、
+当前共 63 项测试通过；I01 的 22 项测试覆盖图片格式/损坏/尺寸/大小、问题校验、配置优先级、官方地址限制、
 dry-run 不读配置、不发请求，及完整调用路径的参数、调用次数、JSON、错误和警告行为。
 新旧入口也在不同工作目录下执行 dry-run 验证。测试只用临时配置和 mock，不读取真实 `.env`、不产生模型费用。
-上述批量、恢复、坐标、工具与评测风险仍为后续测试计划，不能把基线测试通过视为这些能力已经实现。
+I02 新增 21 项数据与离线评分测试；I03 新增 20 项批量/恢复测试；坐标及工具风险仍为后续测试计划，不能把基线测试通过视为这些能力已经实现。
 
 安装后也可使用短入口，行为与原命令一致：
 
@@ -484,7 +516,8 @@ uv run --locked doclens --image examples/sample_document.png --question "What is
 | 超时或连接失败 | 先核查网络及平台用量；服务端可能已处理请求，不要把未知结果当成未计费 |
 | `answer` 为空、`finish_reason` 非 `stop`，但退出码为 0 | 当前脚本可能只发出警告；检查 JSON 与 stderr，不能仅凭退出码判成功 |
 | 回答为 `UNKNOWN` 或内容错误 | 这是模型结果，不一定是程序崩溃。检查图像清晰度与问题；当前版本没有自动重读，不能保证答案正确 |
-| 没有结果文件、OCR、批量评测或演示页面 | 这些仍待实现。当前结果只输出到终端，本文的目标设计不代表已有对应命令 |
+| 找不到结果文件 | 原单题入口仍只输出终端；批量执行保存 state.json，score 生成预测和报告；详见实验运行说明 |
+| 没有 OCR、自适应工具或演示页面 | 这些仍待实现 |
 
 ## 团队与协作
 
@@ -509,7 +542,7 @@ uv run --locked doclens --image examples/sample_document.png --question "What is
 ## 实施顺序与交付
 
 1. **I01 已实现**：将现有单次基线迁移为可复用模块，保持 A 的行为与设置，加入离线回归。
-2. 完成数据隔离、固定清单、批量运行、恢复与离线评分。
+2. **I02 已实现**数据隔离和离线评分；**I03 已实现**固定清单、顺序批量、恢复及调用上限；全局 token/金额预算仍待实现。
 3. 实现固定裁剪重读 B，先建立可比较结果。
 4. 实现 C 的有界工具循环，再接入 OCR 并评估增益。
 5. 完成候选区域/轨迹演示、冻结实验和课程报告。
