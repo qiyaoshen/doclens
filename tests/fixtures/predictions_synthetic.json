@@ -1,0 +1,14 @@
+[
+  {
+    "sample_id": "1",
+    "answer": "2026-11-20",
+    "finish_reason": "stop",
+    "status": "completed"
+  },
+  {
+    "sample_id": "2",
+    "answer": "UNKNOWN",
+    "finish_reason": "stop",
+    "status": "completed"
+  }
+]

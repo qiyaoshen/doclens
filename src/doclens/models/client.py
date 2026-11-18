@@ -17,7 +17,12 @@ PROMPT = (
 
 
 class ModelRequestError(RuntimeError):
-    """可展示给用户的请求错误；消息不包含原始请求体、密钥或响应体。"""
+    """可展示的请求错误；结构化字段供批处理决定是否停止，不依赖错误文本。"""
+
+    def __init__(self, message: str, *, status_code: int | None = None, outcome_unknown: bool = False):
+        super().__init__(message)
+        self.status_code = status_code
+        self.outcome_unknown = outcome_unknown
 
 
 def generate(prepared: PreparedInput, config: ModelConfig) -> QAResult:
@@ -49,12 +54,12 @@ def generate(prepared: PreparedInput, config: ModelConfig) -> QAResult:
         # 不传播服务端原始错误体，避免日志泄露文档内容或敏感配置。
         raise ModelRequestError(
             f"API request failed: HTTP {exc.status_code}. Check account/model access, "
-            "balance and configuration. No automatic retry."
+            "balance and configuration. No automatic retry.", status_code=exc.status_code
         ) from None
     except APIConnectionError:
         # 连接失败/超时不证明服务端未处理，因此不自动补发请求。
         raise ModelRequestError(
-            "API connection failed or timed out. No automatic retry; check usage before retrying."
+            "API connection failed or timed out. No automatic retry; check usage before retrying.", outcome_unknown=True
         ) from None
     if not response.choices:
         raise ModelRequestError("API returned no answer choices.")

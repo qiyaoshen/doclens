@@ -6,10 +6,11 @@ Navigation: [Requirements](#project-goals-and-requirements) · [Status](#feature
 
 ## Status and reading guide
 
-This document covers **current usage and the target design**. Current implementation is recorded in [I01 iteration notes and handoff](../ITERATIONS.md).
+This document covers **current usage and the target design**. Current implementation is recorded in [I03 iteration notes and handoff](../ITERATIONS.md).
 Single-image, single-request QA now uses reusable modules in `src/doclens/`, preserving `baseline.py` and adding offline unit/regression tests.
-The synthetic connection test is historical; this iteration made no new billable model calls. Batch evaluation, crop/OCR tools, adaptive decisions,
-recovery and the interactive demo are not implemented; no DocVQA benchmark results exist yet.
+The initial example is historical; the developer also completed one real I03 request on the synthetic image, with persistence and scoring verified in the handoff notes. I02 adds original single-page DocVQA adapters, reference isolation and offline ANLS/EM reports; see [data and scoring](../data/README.md).
+I03 adds frozen manifests, sequential baseline batches, call caps, atomic state/recovery and manifest scoring; see [experiment commands](../experiments/README.md).
+Crop/OCR, adaptive decisions and the demo remain planned; no real DocVQA benchmark results exist yet.
 
 Open a `.drawio` file in draw.io / diagrams.net and switch between its three page tabs:
 1. Core architecture;
@@ -57,14 +58,14 @@ and business approval are outside the current scope.
 | --- | --- |
 | JPEG / PNG / WebP input and nonempty-question validation | Implemented |
 | File/dimension limits and local `--dry-run` | Implemented |
-| Single request to the official DeepSeek endpoint | Implemented; one historical synthetic connection test completed |
+| Single request to the official DeepSeek endpoint | Implemented; initial connection test and one real I03 synthetic-image run verified |
 | JSON answer, model, finish reason, latency and usage | Implemented; terminal output |
-| Automatic persistence, batch scheduling and recovery | Planned |
+| Automatic persistence, batch scheduling and recovery | Sequential baseline runs, call caps and conservative recovery implemented; concurrency and global token/money caps planned |
 | Region localization, crop/resize and OCR | Planned |
 | B fixed inspection and C adaptive tool loop | Planned |
-| DocVQA preparation, ANLS/EM scoring and comparison reports | Planned; no benchmark results |
+| DocVQA preparation, ANLS/EM scoring and comparison reports | JSON adapters, isolated references and offline single-pass scoring implemented; frozen manifests implemented; real-data validation and strategy comparisons planned |
 | Candidate-region and trace demo | Planned |
-| Automated unit and regression suites | 22 offline baseline tests implemented; batch/tool tests planned |
+| Automated unit and regression suites | 63 offline tests implemented, including batch/recovery; tool tests planned |
 
 Current limits are **at most 20 MiB** and **at most 8192 pixels per side**. Validation uses file content, not just the extension.
 The program reads an image; it does not accept PDFs/multi-page documents or run local OCR.
@@ -318,7 +319,7 @@ Use the entire fixed manifest as the denominator in the main results table. Miss
 Limited runs with a retained valid answer are scored on that final answer and reported separately by status.
 Also report execution completion, valid-answer coverage, abstentions, failures, needs-review and not-run counts.
 Avoid reporting accuracy only on successful executions.
-Implement and verify ANLS against the original DocVQA evaluation convention; explicitly freeze EM normalization separately.
+I02 freezes separate ANLS/EM policies and checks public reference rules and handcrafted examples; see [scoring details](../data/README.md). Official-server parity has not been tested.
 
 Define correction rate as the fraction of initially wrong answers that become correct, and regression rate as
 the fraction of initially correct answers that become wrong. Initially use the frozen EM rule for correctness.
@@ -340,45 +341,72 @@ This tree lists current source, examples and documentation, excluding Git intern
 
 ```text
 doclens/
-├── README.md
-├── .env.example
-├── .gitignore
-├── .python-version
-├── baseline.py
-├── pyproject.toml
-├── uv.lock
-├── src/doclens/
-│   ├── __init__.py
-│   ├── cli.py
-│   ├── config.py
-│   ├── service.py
-│   ├── types.py
-│   ├── models/
-│   │   ├── __init__.py
-│   │   └── client.py
-│   └── tools/
+├── src/
+│   └── doclens/
+│       ├── data/
+│       │   ├── __init__.py
+│       │   ├── docvqa.py
+│       │   └── manifest.py
+│       ├── evaluation/
+│       │   ├── __init__.py
+│       │   ├── __main__.py
+│       │   ├── metrics.py
+│       │   └── report.py
+│       ├── models/
+│       │   ├── __init__.py
+│       │   └── client.py
+│       ├── tools/
+│       │   ├── __init__.py
+│       │   └── image.py
 │       ├── __init__.py
-│       └── image.py
+│       ├── cli.py
+│       ├── config.py
+│       ├── runner.py
+│       ├── service.py
+│       ├── storage.py
+│       └── types.py
 ├── tests/
-│   ├── __init__.py
+│   ├── fixtures/
+│   │   ├── docvqa_synthetic.json
+│   │   └── predictions_synthetic.json
+│   ├── regression/
+│   │   ├── __init__.py
+│   │   ├── test_baseline.py
+│   │   ├── test_evaluation.py
+│   │   └── test_runner.py
 │   ├── unit/
 │   │   ├── __init__.py
 │   │   ├── test_config.py
-│   │   └── test_inputs.py
-│   └── regression/
-│       ├── __init__.py
-│       └── test_baseline.py
-├── examples/
-│   ├── sample_document.png
-│   └── sample_response.json
-└── docs/
-    ├── ITERATIONS.md
-    └── design/
-        ├── README.zh-CN.md
-        ├── README.en.md
-        ├── doclens.zh-CN.drawio
-        ├── doclens.en.drawio
-        └── images/                  # 6 PNGs
+│   │   ├── test_docvqa.py
+│   │   ├── test_inputs.py
+│   │   └── test_metrics.py
+│   └── __init__.py
+├── docs/
+│   ├── data/
+│   │   └── README.md
+│   ├── design/
+│   │   ├── images/
+│   │   │   ├── architecture.en.png
+│   │   │   ├── architecture.zh-CN.png
+│   │   │   ├── experiments.en.png
+│   │   │   ├── experiments.zh-CN.png
+│   │   │   ├── workflow.en.png
+│   │   │   └── workflow.zh-CN.png
+│   │   ├── README.en.md
+│   │   ├── README.zh-CN.md
+│   │   ├── doclens.en.drawio
+│   │   └── doclens.zh-CN.drawio
+│   ├── experiments/
+│   │   └── README.md
+│   └── ITERATIONS.md
+├── examples/                  # sample_document.png, sample_response.json
+├── baseline.py
+├── pyproject.toml
+├── uv.lock
+├── .env.example
+├── .gitignore
+├── .python-version
+└── README.md
 ```
 
 - `baseline.py`: compatibility entry delegating to `doclens.cli.main()`; `image_input()` remains importable.
@@ -390,7 +418,7 @@ doclens/
 - `docs/design/`: bilingual guides, target design, editable diagrams and preview images.
 - `.env`, `.venv/`, `.idea/`: machine-local configuration, environment and IDE settings, excluded from the committable tree above.
 
-`configs/`, `prompts/`, `manifests/`, `app/`, `runs/` and `tests/fixtures/` do not exist yet.
+`configs/`, `prompts/`, `manifests/`, `app/` do not exist yet; `runs/` holds ignored local experiment outputs; `tests/fixtures/` now contains synthetic records.
 The reusable call sequence is `prepare_input(QAInput(...))` → `load_config()` → `answer_question(prepared, config)`.
 Preparation is local; the final step makes one billable request and returns `QAResult` without printing or persisting it.
 Default `.env` discovery targets a source checkout with an editable install; other callers can supply `load_config(env_path=...)`.
@@ -405,7 +433,7 @@ Paths below are repository-relative. Implemented portions are marked explicitly;
 | `baseline.py` | Existing reference entry point: `image_input()`, `main()` |
 | `src/doclens/types.py` | Baseline QAInput, PreparedInput, QAResult implemented; Action, Observation, TraceEvent planned |
 | `src/doclens/config.py` | ModelConfig construction validation and `load_config()` implemented; experiment validation and `config_hash()` planned |
-| `src/doclens/cli.py` | Single-question `main(argv=None)` implemented; batch/evaluation commands planned |
+| `src/doclens/cli.py` | Single-question `main(argv=None)` implemented; batch/scoring use separate runner / evaluation module entries |
 | `src/doclens/service.py` | `prepare_input(QAInput)` and `answer_question(PreparedInput, ModelConfig)` returning QAResult implemented |
 | `src/doclens/models/client.py` | `generate()` and `ModelRequestError` implemented, preserving baseline response handling |
 | `src/doclens/control.py` | `authorize_call()`, `record_usage()`, `validate_action()` |
@@ -414,14 +442,16 @@ Paths below are repository-relative. Implemented portions are marked explicitly;
 | `src/doclens/strategies/adaptive.py` | `run()`; bounded strategy C loop |
 | `src/doclens/tools/image.py` | `image_input()` validation/encoding implemented; load/crop/resize tool interfaces planned |
 | `src/doclens/tools/ocr.py` | `extract_text()`; optional OCR backend |
-| `src/doclens/data/docvqa.py` | `load_manifest()`, `to_qa_input()`; separate references |
-| `src/doclens/runner.py` | `run_batch()`, `resume_run()` |
-| `src/doclens/storage.py` | `write_atomic()`, `load_state()`, `append_event()` |
-| `src/doclens/evaluation/metrics.py` | `anls()`, `exact_match()`, `revision_rates()` |
-| `src/doclens/evaluation/report.py` | `evaluate_run()`, `compare_runs()` |
+| `src/doclens/data/docvqa.py` | QASample, ReferenceRecord, `load_inputs()`, `load_references()` implemented; frozen manifests implemented in data/manifest.py |
+| `src/doclens/data/manifest.py` | `freeze_manifest()`, `load_manifest()`, `preflight()` implemented; frozen IDs/order and image hashes |
+| `src/doclens/runner.py` | `run_batch(resume=...)`, `score_run()`, `load_state()` and freeze/run/score commands implemented |
+| `src/doclens/storage.py` | Atomic JSON, checksum envelopes and OS lock implemented; events saved inside state snapshots |
+| `src/doclens/evaluation/metrics.py` | `levenshtein()`, `anls()`, `exact_match()` implemented; revision rates planned |
+| `src/doclens/evaluation/report.py` | Prediction, `from_baseline()`, `load_predictions()`, `evaluate_run()` implemented; strategy comparisons planned |
+| `src/doclens/evaluation/__main__.py` | Offline `python -m doclens.evaluation` command implemented |
 | `app/demo.py` | Demo of image, question, answer, candidate regions and trace |
 | `configs/`, `prompts/`, `manifests/` | Tracked configuration, versioned prompts and sample ID manifests |
-| `tests/unit/`, `tests/regression/`, `tests/fixtures/` | Baseline tests implemented in the first two; standalone fixtures directory planned when needed |
+| `tests/unit/`, `tests/regression/`, `tests/fixtures/` | Baseline/data/scoring tests and synthetic annotation/prediction fixtures implemented |
 | `runs/<run_id>/` | Local configurations, per-sample results, events and reports; excluded from Git |
 
 ## Data structures
@@ -429,6 +459,7 @@ Paths below are repository-relative. Implemented portions are marked explicitly;
 The baseline currently implements `QAInput(image_path, question)`, `PreparedInput(question, image_url, size)`
 and `QAResult(requested_model, returned_model, answer, finish_reason, latency_seconds, usage, settings)`, matching historical JSON.
 `ModelConfig` contains connection settings; its API key is excluded from default repr. Do not serialize the entire config into logs.
+I02 also adds QASample, ReferenceRecord and Prediction; see [data interfaces](../data/README.md).
 The table below describes **target structures**. Existing types will be expanded or migrated during evaluation work; this is not the current API inventory.
 
 | Structure | Key fields and constraints |
@@ -477,10 +508,10 @@ Run from the repository root:
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-I01 passed 22 tests covering image content/corruption/dimensions/size, question validation, configuration precedence,
+All 63 current tests pass. The original 22 I01 tests cover image content/corruption/dimensions/size, question validation, configuration precedence,
 endpoint restrictions, dry-run without configuration or requests, and full-path request parameters, call counts, JSON, errors and warnings.
 Both entry points are also checked using dry-run from another working directory. Tests use temporary config and mocks;
-they do not read the real `.env` or incur model charges. Batch, recovery, coordinates, tools and evaluation remain future test work.
+they do not read the real `.env` or incur model charges. I02 adds 21 data/scoring tests. I03 adds 20 batch/recovery tests. Coordinates and tools remain future test work.
 
 After installation, this optional short entry point has the same behavior:
 
@@ -504,7 +535,8 @@ uv run --locked doclens --image examples/sample_document.png --question "What is
 | Timeout or connection failure | Check networking and provider usage first; processing may already have happened and an unknown outcome does not mean zero billing |
 | Empty `answer` or non-`stop` response with exit code 0 | The current script may only warn; inspect JSON and stderr rather than relying solely on the exit code |
 | `UNKNOWN` or a wrong answer | This is a model result, not necessarily a crash; inspect the image and question. Automatic re-reading is not implemented and correctness is not guaranteed |
-| No output file, OCR, batch evaluation or demo | These are planned. Current results go only to the terminal; target-design descriptions are not implemented commands |
+| No result files | The original single-question entry prints only; batch execution saves state.json and score generates prediction/report files; see the experiment guide |
+| No OCR, adaptive tools or demo | These remain planned |
 
 ## Team and collaboration
 
@@ -529,7 +561,7 @@ The offline baseline suite exists; add relevant tests for new features rather th
 ## Implementation sequence and deliverables
 
 1. **I01 implemented:** Refactor the baseline into reusable modules while preserving A's behavior/settings and add offline regression tests.
-2. Add reference isolation, fixed manifests, batch execution, recovery and offline scoring.
+2. **I02 implemented:** reference isolation and offline scoring. **I03 implemented:** frozen manifests, sequential batches, recovery and call caps. Global token/money caps remain planned.
 3. Implement fixed crop-and-re-answer B and establish comparable results.
 4. Implement C's bounded tool loop, then integrate OCR and measure its contribution.
 5. Complete region/trace visualization, frozen experiments and the course report.
