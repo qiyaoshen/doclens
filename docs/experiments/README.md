@@ -5,8 +5,8 @@
 ## I03 当前范围
 
 已支持小规模、顺序执行的 A 单次问答：固定清单 → 本地预检 → 模型回答 → 保存状态 → 离线评分。
-不含并发、B/C、OCR、自动重试、自动重跑失败样本、金额估算或真实 DocVQA 实验结果。
-自动化测试只使用模拟模型；开发者已完成一次虚构图片真实调用并核验（详见交接记录）。下方带 `--execute` 的命令才会真实上传图片和问题、调用 DeepSeek 并产生费用。
+不含并发、B/C、OCR、自动重试、自动重跑失败样本或金额估算。真实 DocVQA 的[五题训练集试跑](../data/PILOT-5015.md)已完成，尚无正式基准结果。
+自动化测试只使用模拟模型；开发者已完成虚构图片单题与真实 DocVQA 五题调用并核验（详见交接记录）。下方带 `--execute` 的命令才会真实上传图片和问题、调用 DeepSeek 并产生费用。
 
 ## 1. 固定题目清单（纯本地）
 
@@ -110,7 +110,7 @@ uv run --locked python -m unittest discover -s tests -v
 
 ## English reference
 
-The developer completed one real synthetic-image request, verified on 2026-11-19: answer 2026-11-20, ANLS=EM=1.0, 359 reported tokens. This is an integration check, not a real DocVQA benchmark.
+The developer completed one real synthetic-image request, verified on 2026-11-19: answer 2026-11-20, ANLS=EM=1.0, 359 reported tokens. This is an integration check. A subsequent [five-question DocVQA training pilot](../data/PILOT-5015.md) completed with ANLS 0.977778 and EM 0.8; neither run constitutes a representative benchmark.
 
 I03 implements small, sequential A-baseline experiments. Use the four commands above to freeze IDs, preflight,
 execute and score. `run` without `--execute` is local only. Adding `--execute` uploads the selected images/questions

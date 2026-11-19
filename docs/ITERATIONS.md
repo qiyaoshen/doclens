@@ -8,19 +8,34 @@
 
 ## 接手时先看 / Current handoff
 
-- I01 已通过 [PR #3](https://github.com/qiyaoshen/doclens/pull/3) 合并至 `8a68c92`。
-- 当前迭代：**I03 — 固定清单与顺序批量基线**，本地实现与 63 项离线测试完成。
-- 分支：`feat/baseline-batch-runner`；起点仍为 `8a68c92`。I02 尚未提交，本分支保留 I02 全部改动并继续 I03，两个迭代都待开发者检查、提交与推送。
-- 当前能力：原单题入口；DocVQA 答案隔离；ANLS/EM；固定清单；调用次数上限；顺序运行/状态保存/保守恢复；离线生成预测与报告。
-- 开发者已完成 `sample-i03` 单题真实 DeepSeek 调用，2026-11-19 核验通过：答案 2026-11-20，ANLS=EM=1.0；真实 DocVQA 数据尚未下载，暂无基准结果。
-- 下一步：检查并提交当前 I02/I03 改动；随后获取真实 DocVQA 数据、完成固定小规模基线，再进入 I04 固定裁剪。
-- 当前由 Qiyao Shen 初步开发；Yuyang Dong 后续分工通过 Issue/PR 确认。
+- I01 已通过 PR #3 合并；I02/I03 已通过 [PR #4](https://github.com/qiyaoshen/doclens/pull/4) 合并至 `aaaef81`。
+- 当前任务：**I03.1 — 真实 DocVQA 数据准备与 5 题开发试跑**，5 次真实调用、离线评分和逐题核验完成。
+- 分支：`data/docvqa-pilot`；起点：`aaaef81`。开始时本地 main 工作区干净。
+- 数据已到位：官方标注 ZIP 与社区镜像图片包完整解压通过；12,767 张图片，训练集 39,463 题。来源和 SHA256 见[试跑记录](data/PILOT-5015.md)。
+- 固定题号：40050、52752、36263、42788、929；清单 `runs/manifests/docvqa-train-pilot-5015.json` 已完成；ANLS=0.977778、EM=0.8。
+- 下一步建议：另行冻结更大的 train 开发子集与调用预算，分析单次基线错误类型，再推进 I04 固定区域查看及配对比较；保留 val 不参与调参。尚未发起额外调用。
+- 已有验证：63 项离线测试；虚构会议图单题真实调用 ANLS=EM=1.0。真实 DocVQA 五题开发试跑全部完成，4 题精确匹配，1 题美元符号差异；尚无正式基准结果。
 
-**English handoff:** I01 is merged at `8a68c92`. I03 is implemented on `feat/baseline-batch-runner`, retaining the still-uncommitted I02 changes.
-All 63 offline tests pass. The developer also completed one real DeepSeek request on the synthetic image; saved artifacts were verified on 2026-11-19 (ANLS=EM=1.0). Review/commit/push remain pending. No real DocVQA benchmark has been run.
-Next: commit the current work, then prepare a small real-data baseline before fixed inspection.
+**English handoff:** I02/I03 were merged through PR #4 at `aaaef81`. Current branch: `data/docvqa-pilot`.
+Official annotations and community-mirror images are extracted and checked. All five frozen training questions completed with deepseek-flash: ANLS 0.977778, EM 0.8, 5,268 reported tokens. The only non-exact answer includes a dollar sign omitted by the references; the amount agrees with the image. State, inputs, predictions and offline scores were verified without further requests. See data/PILOT-5015.md. Next proposed step: a larger frozen training baseline before I04; this pilot is not a representative benchmark.
+
+## I03.1 — 真实数据开发试跑（2026-11-19）
+
+- 范围：原版单页 DocVQA 的 train 划分，5 题工程试跑；不调参或运行保留验证集。
+- 获取入口：[DocVQA 官方下载说明](https://site.docvqa.org/datasets/docvqa)，进入其 RRC 链接并使用 Single Document Visual Question Answering 分类；需要训练图片和问答标注，不需要附带 OCR 结果。
+- 数据来源、实际文件名、版本、大小及 SHA256 已记录于 [PILOT-5015](data/PILOT-5015.md)，2026-11-19 完成核验；未取得官方全包摘要，不宣称镜像与官方字节完全一致。
+- 实际抽样规则：按图片相对路径分组，排序后用固定随机种子 5015 选 5 张不同页面；每页按题号排序后随机选 1 题。不依据答案或模型表现挑题。
+- 这是按页面覆盖抽样的开发试跑，不是均匀题目抽样或正式准确率估计；记录最终题号、抽样种子与 Python 版本。
+- 无效标注、缺失图片或超限输入应报告并停止，不静默换题。核对清单后设置总调用上限 5，每题一次，无自动重试。
+- 当前状态：完整解压、标注对应检查、五题目视核对与预检通过；开发者已执行 5 次真实请求，均 completed、finish_reason=stop。
+- 结果：ANLS=0.977778、EM=0.8；prompt=5,243、completion=25、total=5,268 tokens，无未知用量。平均题目耗时 1.6522 秒，最大 2.195 秒；未估算金额。
+- 逐题核验：42788 输出 `$7,150.00`，最近参考为 `7,150.00`；原图金额和美元符号可见。ANLS=8/9、EM=0 属格式差异，其余四题均满分。未修改评分规则、标注或预测。
+- 核验 state 校验摘要、清单、图片/标注/源码摘要、预测文件与离线重算报告均一致；核验未调用模型。原始图片/标注未修改，完整数据与运行产物继续忽略；本轮只更新数据来源及结果文档。
+- 限制：仅 5 道 train 开发题，不能推断全量准确率；无裁剪、OCR 或 agent 策略效果结论。待开发者评审并提交本分支。
 
 ## I03 — 固定清单与顺序批量基线（2026-11-19）
+
+已通过 [PR #4](https://github.com/qiyaoshen/doclens/pull/4) 合并至 `aaaef81`。以下保留该迭代实现与验证记录。
 
 ### 本轮变化
 
@@ -68,7 +83,7 @@ git diff --check
 
 ## I02 — DocVQA 数据契约与离线评分（2026-11-19）
 
-本迭代尚未单独提交；改动随 I03 保留。以下为 I02 完成时的范围与限制，最新状态见上文。
+本迭代已随 I03 通过 PR #4 一并合并。以下为 I02 完成时的范围与限制，最新状态见上文。
 
 ### 本轮改了什么
 
@@ -171,6 +186,8 @@ git diff --check
 这是后续任务拆分，不表示已完成或已分配给某位成员。
 
 ## 既有里程碑
+
+- `aaaef81` / [PR #4](https://github.com/qiyaoshen/doclens/pull/4)：I02 数据与评分、I03 固定清单与批量恢复，63 项离线测试。
 
 - `8a68c92` / [PR #3](https://github.com/qiyaoshen/doclens/pull/3)：I01 模块化基线与 22 项离线测试。
 

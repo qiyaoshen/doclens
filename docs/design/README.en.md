@@ -10,7 +10,7 @@ This document covers **current usage and the target design**. Current implementa
 Single-image, single-request QA now uses reusable modules in `src/doclens/`, preserving `baseline.py` and adding offline unit/regression tests.
 The initial example is historical; the developer also completed one real I03 request on the synthetic image, with persistence and scoring verified in the handoff notes. I02 adds original single-page DocVQA adapters, reference isolation and offline ANLS/EM reports; see [data and scoring](../data/README.md).
 I03 adds frozen manifests, sequential baseline batches, call caps, atomic state/recovery and manifest scoring; see [experiment commands](../experiments/README.md).
-Crop/OCR, adaptive decisions and the demo remain planned; no real DocVQA benchmark results exist yet.
+Crop/OCR, adaptive decisions and the demo remain planned. A [five-question real DocVQA training pilot](../data/PILOT-5015.md) completed (ANLS 0.977778, EM 0.8); representative benchmarks remain pending.
 
 Open a `.drawio` file in draw.io / diagrams.net and switch between its three page tabs:
 1. Core architecture;
@@ -63,7 +63,7 @@ and business approval are outside the current scope.
 | Automatic persistence, batch scheduling and recovery | Sequential baseline runs, call caps and conservative recovery implemented; concurrency and global token/money caps planned |
 | Region localization, crop/resize and OCR | Planned |
 | B fixed inspection and C adaptive tool loop | Planned |
-| DocVQA preparation, ANLS/EM scoring and comparison reports | JSON adapters, isolated references and offline single-pass scoring implemented; frozen manifests implemented; real-data validation and strategy comparisons planned |
+| DocVQA preparation, ANLS/EM scoring and comparison reports | JSON adapters, isolated references and offline single-pass scoring implemented; frozen manifests implemented; five-question real-data pilot verified; larger evaluation and strategy comparisons planned |
 | Candidate-region and trace demo | Planned |
 | Automated unit and regression suites | 63 offline tests implemented, including batch/recovery; tool tests planned |
 
