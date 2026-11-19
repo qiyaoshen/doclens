@@ -224,3 +224,6 @@ __marimo__/
 # Local datasets and generated experiment outputs (never commit raw data).
 /data/
 /runs/
+
+# macOS folder metadata
+.DS_Store

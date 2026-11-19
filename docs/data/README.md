@@ -11,7 +11,7 @@ I02 支持原版单页 DocVQA（2020 Task 1 / SP-DocVQA）的本地标注 JSON�
 本轮提供数据适配与离线评分，不自动下载数据、不调用模型、不批量生成预测。
 
 格式参考 [DocVQA 官方数据说明](https://site.docvqa.org/datasets)。实际数据须从该页面链接的 RRC 门户登录下载，
-并遵守下载页的使用条件；公开研究数据不等于可以无条件再分发。真实数据未下载、未纳入 Git。
+并遵守下载页的使用条件；公开研究数据不等于可以无条件再分发。真实数据已准备在本地并保持不纳入 Git；来源、校验值和当前进展见[五题试跑记录](PILOT-5015.md)。
 不要把当前的虚构样例分数当作真实数据集效果。
 
 ## 获取与目录约定
@@ -113,13 +113,13 @@ uv run --locked python -m unittest discover -s tests -v
 
 43 项离线测试通过：I01 的 22 项加 I02 的 21 项。新测试覆盖数据隔离（实际请求参数不随参考答案改变）、
 重复编号、路径/符号链接越界、缺失图片、指标阈值、多答案、空值和完整分母。
-I03 已接入固定清单、批量基线、结果保存/恢复及调用上限，全部测试增至 63 项；已完成虚构图片的单题真实调用与评分核验，但尚无真实 DocVQA 数据集评测，未增加运行依赖。
+I03 已接入固定清单、批量基线、结果保存/恢复及调用上限，全部测试增至 63 项；已完成虚构图片的单题真实调用与评分核验，并已完成真实 DocVQA 五题训练集试跑（ANLS=0.977778、EM=0.8），详见[试跑结果](PILOT-5015.md)；尚无正式基准评测，未增加运行依赖。
 
 ## English quick reference
 
 I02 supports local JSON annotations for original single-page DocVQA, following the official format linked above.
 Download real annotations/images through the official RRC portal when ready; record the actual version/source/checksums and observe its terms.
-No real data is included. Root-level data/ and runs/ are ignored; fixtures are synthetic and use the existing example image.
+Real data is available locally but is not included in Git; see [pilot results](PILOT-5015.md). Root-level data/ and runs/ are ignored; fixtures are synthetic and use the existing example image.
 
 `load_inputs()` returns IDs plus answer-free QAInput objects; `load_references()` independently returns evaluation-only answers.
 Image paths resolve below image_root; missing/escaping paths and duplicate IDs fail early. Label-free test inputs can load but cannot be scored.
@@ -132,4 +132,4 @@ All annotation samples remain in the denominator; failed, incomplete, UNKNOWN an
 Empty references, duplicate/unknown prediction IDs and malformed inputs fail instead of silently changing the denominator.
 The policy is recorded in each report. Public-reference rules and handcrafted tests were checked; no official-server parity claim is made.
 
-The 43 I02 tests remain covered by the current 63-test suite. For I03 manifest freezing, batch execution and recovery, see the experiment guide. No real benchmark results or monetary cost estimates are available.
+The 43 I02 tests remain covered by the current 63-test suite. For I03 manifest freezing, batch execution and recovery, see the experiment guide. A five-question training pilot completed (ANLS 0.977778, EM 0.8); this is not a representative benchmark. Monetary cost remains unestimated.
