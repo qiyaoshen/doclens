@@ -8,16 +8,26 @@
 
 ## 接手时先看 / Current handoff
 
-- I01 已通过 PR #3 合并；I02/I03 已通过 [PR #4](https://github.com/qiyaoshen/doclens/pull/4) 合并至 `aaaef81`。
-- 当前任务：**I03.1 — 真实 DocVQA 数据准备与 5 题开发试跑**，5 次真实调用、离线评分和逐题核验完成。
-- 分支：`data/docvqa-pilot`；起点：`aaaef81`。开始时本地 main 工作区干净。
-- 数据已到位：官方标注 ZIP 与社区镜像图片包完整解压通过；12,767 张图片，训练集 39,463 题。来源和 SHA256 见[试跑记录](data/PILOT-5015.md)。
-- 固定题号：40050、52752、36263、42788、929；清单 `runs/manifests/docvqa-train-pilot-5015.json` 已完成；ANLS=0.977778、EM=0.8。
-- 下一步建议：另行冻结更大的 train 开发子集与调用预算，分析单次基线错误类型，再推进 I04 固定区域查看及配对比较；保留 val 不参与调参。尚未发起额外调用。
-- 已有验证：63 项离线测试；虚构会议图单题真实调用 ANLS=EM=1.0。真实 DocVQA 五题开发试跑全部完成，4 题精确匹配，1 题美元符号差异；尚无正式基准结果。
+- I03.1 已通过 [PR #5](https://github.com/qiyaoshen/doclens/pull/5) 合并至 `a01bcf6`；远端合并记录与本地 main 已核对。I01/I02/I03 历史见下文。
+- 当前任务：**I03.2 — 固定 50 题训练集开发基线**；分支 `experiment/docvqa-dev50`，起点 `a01bcf6`，创建时工作区干净。
+- 已排除试跑的 5 张页面，从剩余 10,189 张训练页面中按固定种子 5015 抽取 50 张、每页 1 题；抽样元数据与题号已保存，图片清单已冻结并预检。
+- 运行清单：`runs/manifests/docvqa-train-dev50-5015.json`；运行目录：`runs/docvqa-train-dev50-5015`；总调用上限 50。已完成 50 次真实调用，ANLS=0.868、EM=0.82（41/50），共 50,788 tokens。
+- 执行/恢复/评分命令、复现步骤和错误分析约定见 [DEV50-5015](experiments/DEV50-5015.md)。全部 50 题结果与保存状态已核对，9 道非精确匹配题已查看原图，详见[结果分析](experiments/DEV50-5015-RESULTS.md)。下一步进入 I04 固定区域查看。
+- 已有验证：本轮 63 项离线测试通过；历史五题试跑 ANLS=0.977778、EM=0.8，不能替代本轮结果或正式基准。
 
-**English handoff:** I02/I03 were merged through PR #4 at `aaaef81`. Current branch: `data/docvqa-pilot`.
-Official annotations and community-mirror images are extracted and checked. All five frozen training questions completed with deepseek-flash: ANLS 0.977778, EM 0.8, 5,268 reported tokens. The only non-exact answer includes a dollar sign omitted by the references; the amount agrees with the image. State, inputs, predictions and offline scores were verified without further requests. See data/PILOT-5015.md. Next proposed step: a larger frozen training baseline before I04; this pilot is not a representative benchmark.
+**English handoff:** PR #5 merged at `a01bcf6`. I03.2 completed on `experiment/docvqa-dev50`: all 50 fresh training questions completed, ANLS 0.868, EM 0.82 (41/50), 50,788 tokens. State/input/source hashes and recomputed scores agree. Visual review of all nine non-exact cases identifies three format/excess-scope cases, four clear title/value mismatches and two ambiguity cases; raw scores remain unchanged. See [results](experiments/DEV50-5015-RESULTS.md). The 63 offline tests passed during preparation; verification made no additional requests. Next: review/commit, then I04 fixed inspection.
+
+## I03.2 — 50 题开发基线与错误分析（2026-11-19）
+
+- 范围：复用现有 A 单次问答和批量运行器，不修改提示词、模型参数、评分逻辑或依赖。
+- 新增可提交的 `docs/experiments/dev50-5015.selection.json`：标注摘要、排除页面、种子、Python 版本、有序题号和清单摘要；无问题正文、参考答案或密钥。
+- 新增 `docs/experiments/DEV50-5015.md`：复现算法、数据范围、执行/恢复/评分命令、调用预算和逐题错误分析约定。原始数据及运行产物仍位于被忽略的目录。
+- 验证：50 题/50 张不同页面，排除试跑页面；倒序源记录后抽样结果不变；参考答案存在；50 张图片解码/限制检查通过；CLI 预检 api_calls=0；63 项离线测试通过。
+- 限制：按页面覆盖抽样，不是均匀题目抽样；只用于 train 开发，不使用 val 调参。50 次是调用上限，不是金额或全局 token 上限。50 次请求已全部正常完成，无拒答、截断或待核查状态。
+- 真实结果：ANLS=0.868、EM=0.82（41/50）；6 题 ANLS=0、3 题部分分。prompt=50,519、completion=269、total=50,788 tokens；无未知用量。平均题目耗时 1.65682 秒，最大 2.139 秒，合计 82.841 秒（不等于整条命令墙钟耗时）；金额未估算。
+- 核验：state、清单、全部图片、标注和源码摘要一致，保存预测与内存重新评分一致；全部 9 道非精确匹配题已查看原图。3 道格式/范围差异、4 道明确标题/数值错误、2 道问题或参考范围歧义；不以人工分类替换原评分。详见新增 `docs/experiments/DEV50-5015-RESULTS.md`。
+- 本次核验与文档更新无额外模型调用，不改源码、提示词、参考答案、预测或评分规则。
+- 下一步：评审/提交本轮数据与结果文档，再进入 I04 固定区域查看；后续 B/C 在全部相同 50 题上配对比较，记录纠正与退化，定位和重答均计入调用成本。
 
 ## I03.1 — 真实数据开发试跑（2026-11-19）
 
@@ -31,7 +41,7 @@ Official annotations and community-mirror images are extracted and checked. All 
 - 结果：ANLS=0.977778、EM=0.8；prompt=5,243、completion=25、total=5,268 tokens，无未知用量。平均题目耗时 1.6522 秒，最大 2.195 秒；未估算金额。
 - 逐题核验：42788 输出 `$7,150.00`，最近参考为 `7,150.00`；原图金额和美元符号可见。ANLS=8/9、EM=0 属格式差异，其余四题均满分。未修改评分规则、标注或预测。
 - 核验 state 校验摘要、清单、图片/标注/源码摘要、预测文件与离线重算报告均一致；核验未调用模型。原始图片/标注未修改，完整数据与运行产物继续忽略；本轮只更新数据来源及结果文档。
-- 限制：仅 5 道 train 开发题，不能推断全量准确率；无裁剪、OCR 或 agent 策略效果结论。待开发者评审并提交本分支。
+- 限制：仅 5 道 train 开发题，不能推断全量准确率；无裁剪、OCR 或 agent 策略效果结论。已通过 PR #5 合并至 `a01bcf6`。
 
 ## I03 — 固定清单与顺序批量基线（2026-11-19）
 
@@ -186,6 +196,8 @@ git diff --check
 这是后续任务拆分，不表示已完成或已分配给某位成员。
 
 ## 既有里程碑
+
+- `a01bcf6` / [PR #5](https://github.com/qiyaoshen/doclens/pull/5)：真实 DocVQA 数据来源与五题试跑结果，ANLS=0.977778、EM=0.8。
 
 - `aaaef81` / [PR #4](https://github.com/qiyaoshen/doclens/pull/4)：I02 数据与评分、I03 固定清单与批量恢复，63 项离线测试。
 
