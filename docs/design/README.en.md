@@ -10,7 +10,7 @@ This document covers **current usage and the target design**. Current implementa
 Single-image, single-request QA now uses reusable modules in `src/doclens/`, preserving `baseline.py` and adding offline unit/regression tests.
 The initial example is historical; the developer also completed one real I03 request on the synthetic image, with persistence and scoring verified in the handoff notes. I02 adds original single-page DocVQA adapters, reference isolation and offline ANLS/EM reports; see [data and scoring](../data/README.md).
 I03 adds frozen manifests, sequential baseline batches, call caps, atomic state/recovery and manifest scoring; see [experiment commands](../experiments/README.md).
-Crop/OCR, adaptive decisions and the demo remain planned. The five-question pilot and a [50-question training baseline](../experiments/DEV50-5015-RESULTS.md) completed; the latter scored ANLS 0.868 and EM 0.82. Held-out evaluation remains pending.
+[B fixed inspection](../experiments/FIXED-INSPECTION.md) is implemented and tested offline; the real smoke test and [50-question comparison](../experiments/DEV50-5015-B-RESULTS.md) completed. B scored ANLS 0.862167 / EM 0.80, with 39 completed inspections and 11 invalid-coordinate fallbacks; no net score gain was observed. OCR, C adaptive decisions and the demo remain planned. The five-question pilot and a [50-question training baseline](../experiments/DEV50-5015-RESULTS.md) completed; the latter scored ANLS 0.868 and EM 0.82. Held-out evaluation remains pending.
 
 Open a `.drawio` file in draw.io / diagrams.net and switch between its three page tabs:
 1. Core architecture;
@@ -61,11 +61,11 @@ and business approval are outside the current scope.
 | Single request to the official DeepSeek endpoint | Implemented; initial connection test and one real I03 synthetic-image run verified |
 | JSON answer, model, finish reason, latency and usage | Implemented; terminal output |
 | Automatic persistence, batch scheduling and recovery | Sequential baseline runs, call caps and conservative recovery implemented; concurrency and global token/money caps planned |
-| Region localization, crop/resize and OCR | Planned |
-| B fixed inspection and C adaptive tool loop | Planned |
-| DocVQA preparation, ANLS/EM scoring and comparison reports | JSON adapters, isolated references and offline single-pass scoring implemented; frozen manifests implemented; 50-question development baseline and case review verified; held-out evaluation and strategy comparisons planned |
+| Region localization, crop/resize and OCR | Localization, strict region validation and crop/resize implemented; real single-question integration verified; OCR planned |
+| B fixed inspection and C adaptive tool loop | B implemented with per-call budgets/persistence/recovery; C planned |
+| DocVQA preparation, ANLS/EM scoring and comparison reports | JSON adapters, isolated references and offline single-pass scoring implemented; frozen manifests implemented; 50-question development baseline and case review verified; within-B revisions and A/B paired reports implemented; 50-question B verified with no net score gain; held-out evaluation pending |
 | Candidate-region and trace demo | Planned |
-| Automated unit and regression suites | 63 offline tests implemented, including batch/recovery; tool tests planned |
+| Automated unit and regression suites | 107 offline tests passing, including crop/tool, per-call recovery and paired-scoring tests |
 
 Current limits are **at most 20 MiB** and **at most 8192 pixels per side**. Validation uses file content, not just the extension.
 The program reads an image; it does not accept PDFs/multi-page documents or run local OCR.
@@ -424,6 +424,8 @@ Preparation is local; the final step makes one billable request and returns `QAR
 Default `.env` discovery targets a source checkout with an editable install; other callers can supply `load_config(env_path=...)`.
 Automatic configuration discovery after a standalone wheel installation is outside this iteration.
 
+I04 uses an independent inspection-v1 state with per-call/tool traces and retained complete answers. crop.Region uses normalized 0–1 coordinates; traces also store the original-image pixel_box. See the [I04 contract](../experiments/FIXED-INSPECTION.md).
+
 ## Planned files and interfaces
 
 Paths below are repository-relative. Implemented portions are marked explicitly; everything else is **planned** and should be added incrementally.
@@ -435,19 +437,21 @@ Paths below are repository-relative. Implemented portions are marked explicitly;
 | `src/doclens/config.py` | ModelConfig construction validation and `load_config()` implemented; experiment validation and `config_hash()` planned |
 | `src/doclens/cli.py` | Single-question `main(argv=None)` implemented; batch/scoring use separate runner / evaluation module entries |
 | `src/doclens/service.py` | `prepare_input(QAInput)` and `answer_question(PreparedInput, ModelConfig)` returning QAResult implemented |
-| `src/doclens/models/client.py` | `generate()` and `ModelRequestError` implemented, preserving baseline response handling |
+| `src/doclens/models/client.py` | `generate()`, `locate_region()`, `reread_region()` and `ModelRequestError` implemented, preserving A behavior |
 | `src/doclens/control.py` | `authorize_call()`, `record_usage()`, `validate_action()` |
 | `src/doclens/strategies/single_pass.py` | `run()`; strategy A |
-| `src/doclens/strategies/fixed_inspection.py` | `run()`; strategy B |
+| `src/doclens/inspection.py` | B `run_batch()`, `load_state()`, `summarize()` and run/score CLI implemented; no separate strategies/fixed_inspection.py yet |
 | `src/doclens/strategies/adaptive.py` | `run()`; bounded strategy C loop |
-| `src/doclens/tools/image.py` | `image_input()` validation/encoding implemented; load/crop/resize tool interfaces planned |
+| `src/doclens/tools/image.py` | `image_input()` validation and original-byte encoding implemented |
+| `src/doclens/tools/crop.py` | Region, legacy `parse_region()`, v2 `parse_localization()`, `crop_region()` implemented; normalized boxes, pixel mapping, margins and bounded resize |
 | `src/doclens/tools/ocr.py` | `extract_text()`; optional OCR backend |
 | `src/doclens/data/docvqa.py` | QASample, ReferenceRecord, `load_inputs()`, `load_references()` implemented; frozen manifests implemented in data/manifest.py |
 | `src/doclens/data/manifest.py` | `freeze_manifest()`, `load_manifest()`, `preflight()` implemented; frozen IDs/order and image hashes |
 | `src/doclens/runner.py` | `run_batch(resume=...)`, `score_run()`, `load_state()` and freeze/run/score commands implemented |
 | `src/doclens/storage.py` | Atomic JSON, checksum envelopes and OS lock implemented; events saved inside state snapshots |
-| `src/doclens/evaluation/metrics.py` | `levenshtein()`, `anls()`, `exact_match()` implemented; revision rates planned |
-| `src/doclens/evaluation/report.py` | Prediction, `from_baseline()`, `load_predictions()`, `evaluate_run()` implemented; strategy comparisons planned |
+| `src/doclens/evaluation/metrics.py` | `levenshtein()`, `anls()`, `exact_match()` implemented; I04 revision rates implemented in evaluation/inspection.py |
+| `src/doclens/evaluation/report.py` | Prediction, `from_baseline()`, `load_predictions()`, `evaluate_run()` implemented |
+| `src/doclens/evaluation/inspection.py` | B `score_run()`, `transitions()` implemented; full-manifest scoring, execution status, within-B revisions and A/B pairing |
 | `src/doclens/evaluation/__main__.py` | Offline `python -m doclens.evaluation` command implemented |
 | `app/demo.py` | Demo of image, question, answer, candidate regions and trace |
 | `configs/`, `prompts/`, `manifests/` | Tracked configuration, versioned prompts and sample ID manifests |
@@ -508,10 +512,10 @@ Run from the repository root:
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-All 63 current tests pass. The original 22 I01 tests cover image content/corruption/dimensions/size, question validation, configuration precedence,
+All 99 current offline tests pass. The original 22 I01 tests cover image content/corruption/dimensions/size, question validation, configuration precedence,
 endpoint restrictions, dry-run without configuration or requests, and full-path request parameters, call counts, JSON, errors and warnings.
 Both entry points are also checked using dry-run from another working directory. Tests use temporary config and mocks;
-they do not read the real `.env` or incur model charges. I02 adds 21 data/scoring tests. I03 adds 20 batch/recovery tests. Coordinates and tools remain future test work.
+they do not read the real `.env` or incur model charges. I02 adds 21 data/scoring tests. I03 adds 20 batch/recovery tests. I04 adds 36 crop/tool, per-call recovery, compatibility and paired-scoring tests. Real smoke and 50-question B runs were verified; the latter had 11 invalid localizations and no net score gain. See the B results for strict-score versus answer-content differences.
 
 After installation, this optional short entry point has the same behavior:
 
@@ -562,7 +566,7 @@ The offline baseline suite exists; add relevant tests for new features rather th
 
 1. **I01 implemented:** Refactor the baseline into reusable modules while preserving A's behavior/settings and add offline regression tests.
 2. **I02 implemented:** reference isolation and offline scoring. **I03 implemented:** frozen manifests, sequential batches, recovery and call caps. Global token/money caps remain planned.
-3. Implement fixed crop-and-re-answer B and establish comparable results.
+3. **I04 implemented locally:** fixed inspection B and paired scoring; real smoke and 50-question comparison verified; improve localization protocol reliability and assess evidence coverage before scaling.
 4. Implement C's bounded tool loop, then integrate OCR and measure its contribution.
 5. Complete region/trace visualization, frozen experiments and the course report.
 
@@ -576,3 +580,7 @@ Do not commit raw datasets, model weights, secrets or complete generated run out
 Both languages share page node IDs and connectivity; only labels are localized.
 Synchronize both versions and their explanations after workflow changes, and keep implementation status explicit.
 Keep current functionality, configuration and examples synchronized with code; update feature status only after implementation. Historical connection output is reference material, not a new benchmark result.
+
+I04.1 adds the explicit normalized_1000 localization protocol and 8 offline tests (107 total). The real 15-question diagnostic is verified: all coordinates/crops valid, but complete target evidence in only 3 crops by qualitative review; initial→final EM 11/15→10/15. Historical B50 results use v1. See [protocol and commands](../experiments/LOCALIZATION-V2.md).
+
+I04.2 revises only the evidence-localization prompt; 107 offline tests pass. The same 15-question diagnostic is verified: EM 11/15→12/15 with one correction, and complete crop evidence 3→8/15 by qualitative review; see [execution plan](../experiments/LOCALIZATION-V2.md).

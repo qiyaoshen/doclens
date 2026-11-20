@@ -11,7 +11,7 @@
 保留初始连接样例；I03 已由开发者完成一次虚构图片真实调用，保存与评分核验通过，详见交接记录。
 I02 已加入原版单页 DocVQA 适配、答案隔离及离线 ANLS/EM 汇总；[数据与评分说明](../data/README.md)。
 I03 已加入固定清单、小规模顺序批量基线、调用上限、原子状态保存/恢复和清单评分，见[实验运行说明](../experiments/README.md)。
-裁剪/OCR、工具决策及演示未实现；已完成五题试跑及[50 题训练集开发基线](../experiments/DEV50-5015-RESULTS.md)（ANLS=0.868、EM=0.82），尚无保留验证集结果。
+[B 固定区域查看](../experiments/FIXED-INSPECTION.md)已实现并通过离线测试，单题与 [50 题 B 对照](../experiments/DEV50-5015-B-RESULTS.md)已核验（ANLS=0.862167、EM=0.80；39 题完成查看、11 题坐标校验失败，未见净评分提升）；OCR、C 自适应决策及演示未实现。已完成五题试跑及[50 题训练集开发基线](../experiments/DEV50-5015-RESULTS.md)（ANLS=0.868、EM=0.82），尚无保留验证集结果。
 
 在 draw.io / diagrams.net 中打开对应 `.drawio` 文件，使用底部页签切换：
 1. 核心架构；
@@ -59,11 +59,11 @@ DocLens 面向需要从单页文档中获取信息的使用者，以及比较文
 | DeepSeek 官方接口单次问答 | 已实现；初始连接与 I03 单题真实运行均已验证 |
 | 答案、模型、结束原因、耗时和用量 JSON 输出 | 已实现，输出到终端 |
 | 自动保存结果、批量调度与中断恢复 | 已有单次基线顺序运行、调用次数上限与保守恢复；并发及全局 token/金额上限待实现 |
-| 区域定位、裁剪/缩放与 OCR | 待实现 |
-| B 固定查看与 C 自适应工具循环 | 待实现 |
-| DocVQA 数据准备、ANLS/EM 评分与对比报告 | 已有 JSON 适配、答案隔离和单次基线离线评分；固定清单已实现；真实数据 50 题开发基线及逐题分析已核验；保留验证集评测与策略对比待实现 |
+| 区域定位、裁剪/缩放与 OCR | 定位、严格框校验和裁剪/缩放已实现，单题真实链路通过；OCR 待实现 |
+| B 固定查看与 C 自适应工具循环 | B 固定三阶段请求与逐调用预算/恢复已实现；C 待实现 |
+| DocVQA 数据准备、ANLS/EM 评分与对比报告 | 已有 JSON 适配、答案隔离和单次基线离线评分；固定清单已实现；真实数据 50 题开发基线及逐题分析已核验；B 自身修正率和 A/B 配对报告已实现；50 题 B 对照已核验，未见净评分提升；保留验证集评测待执行 |
 | 候选区域和执行轨迹可视化演示 | 待实现 |
-| 自动化单元测试和回归测试套件 | 已实现基线、数据与评分的 63 项离线测试；包含批量/恢复，工具测试待实现 |
+| 自动化单元测试和回归测试套件 | 107 项离线测试通过，含原 63 项及新增坐标/工具、逐调用恢复和配对评分测试 |
 
 当前输入上限为 **20 MiB（含）**、单边 **8192 像素（含）**。校验针对文件内容而非扩展名。
 当前程序读取图片，不接受 PDF 或多页文档，也不执行本地 OCR。
@@ -417,19 +417,21 @@ doclens/
 | `src/doclens/config.py` | 已有 `ModelConfig` 构造校验、`load_config()`；实验配置校验与 `config_hash()` 待实现 |
 | `src/doclens/cli.py` | 已有单题 `main(argv=None)`；批量和评分使用 runner / evaluation 独立模块入口 |
 | `src/doclens/service.py` | 已有 `prepare_input(QAInput)`、`answer_question(PreparedInput, ModelConfig)`，返回 QAResult |
-| `src/doclens/models/client.py` | 已有 `generate()`、`ModelRequestError`，保留基线响应处理 |
+| `src/doclens/models/client.py` | 已有 `generate()`、`locate_region()`、`reread_region()` 和 `ModelRequestError`，保留 A 请求/响应处理 |
 | `src/doclens/control.py` | `authorize_call()`、`record_usage()`、`validate_action()` |
 | `src/doclens/strategies/single_pass.py` | `run()`，A |
-| `src/doclens/strategies/fixed_inspection.py` | `run()`，B |
+| `src/doclens/inspection.py` | 已实现 B 的 `run_batch()`、`load_state()`、`summarize()` 和 run/score CLI；当前直接编排，暂不另建 strategies/fixed_inspection.py |
 | `src/doclens/strategies/adaptive.py` | `run()`，C 的有界循环 |
-| `src/doclens/tools/image.py` | 已有 `image_input()` 校验与编码；加载工具、裁剪和缩放接口待实现 |
+| `src/doclens/tools/image.py` | 已有 `image_input()` 校验与原始字节编码 |
+| `src/doclens/tools/crop.py` | 已有 Region、旧版 `parse_region()`、v2 `parse_localization()`、`crop_region()`；归一化框、像素映射、边距及有界缩放 |
 | `src/doclens/tools/ocr.py` | `extract_text()`，可选 OCR 后端 |
 | `src/doclens/data/docvqa.py` | 已有 QASample、ReferenceRecord、`load_inputs()`、`load_references()`；固定清单由 data/manifest.py 实现 |
 | `src/doclens/data/manifest.py` | 已有 `freeze_manifest()`、`load_manifest()`、`preflight()`；题号/顺序及图片摘要 |
 | `src/doclens/runner.py` | 已有 `run_batch(resume=...)`、`score_run()`、`load_state()`；freeze/run/score 命令 |
 | `src/doclens/storage.py` | 已有原子 JSON、校验摘要与进程锁；事件随 state 整体保存，不单独追加日志 |
-| `src/doclens/evaluation/metrics.py` | 已有 `levenshtein()`、`anls()`、`exact_match()`；修正率待实现 |
-| `src/doclens/evaluation/report.py` | 已有 Prediction、`from_baseline()`、`load_predictions()`、`evaluate_run()`；策略对比待实现 |
+| `src/doclens/evaluation/metrics.py` | 已有 `levenshtein()`、`anls()`、`exact_match()`；I04 修正率在 evaluation/inspection.py 实现 |
+| `src/doclens/evaluation/report.py` | 已有 Prediction、`from_baseline()`、`load_predictions()`、`evaluate_run()` |
+| `src/doclens/evaluation/inspection.py` | 已有 B `score_run()`、`transitions()`；完整清单评分、执行状态、自身修正率及 A/B 配对报告 |
 | `src/doclens/evaluation/__main__.py` | 已有 `python -m doclens.evaluation` 离线命令 |
 | `app/demo.py` | 图片、问题、答案、候选区域和执行轨迹演示 |
 | `configs/`、`prompts/`、`manifests/` | 可追踪配置、版本化提示词、样本编号清单 |
@@ -442,6 +444,7 @@ doclens/
 以及与历史 JSON 相同的 `QAResult(requested_model, returned_model, answer, finish_reason, latency_seconds, usage, settings)`。
 `ModelConfig` 仅含连接参数，API key 不参与默认 repr；不应将整个配置对象序列化到日志。
 I02 另有 QASample、ReferenceRecord 和 Prediction，详见[数据接口](../data/README.md)。
+I04 另有 inspection-v1 状态：calls/tools 逐步骤轨迹，最后完整答案及执行状态。当前 crop.Region 是 0–1 归一化框，工具另存原图 pixel_box；完整契约见 [I04](../experiments/FIXED-INSPECTION.md)。
 下表是**后续目标结构**，其中同名类型将在评测阶段扩展或迁移；不是当前接口清单。
 
 | 结构 | 关键字段与约束 |
@@ -489,10 +492,10 @@ I02 另有 QASample、ReferenceRecord 和 Prediction，详见[数据接口](../d
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-当前共 63 项测试通过；I01 的 22 项测试覆盖图片格式/损坏/尺寸/大小、问题校验、配置优先级、官方地址限制、
+当前共 107 项离线测试通过；I01 的 22 项测试覆盖图片格式/损坏/尺寸/大小、问题校验、配置优先级、官方地址限制、
 dry-run 不读配置、不发请求，及完整调用路径的参数、调用次数、JSON、错误和警告行为。
 新旧入口也在不同工作目录下执行 dry-run 验证。测试只用临时配置和 mock，不读取真实 `.env`、不产生模型费用。
-I02 新增 21 项数据与离线评分测试；I03 新增 20 项批量/恢复测试；坐标及工具风险仍为后续测试计划，不能把基线测试通过视为这些能力已经实现。
+I02 新增 21 项数据与离线评分测试；I03 新增 20 项批量/恢复测试；I04 新增 36 项坐标/裁剪、逐调用预算/恢复、配对评分与兼容性测试；真实单题与 50 题 B 已核验，后者有 11 次定位坐标无效且未见净评分提升；内容变化与严格评分差异见 B 结果。
 
 安装后也可使用短入口，行为与原命令一致：
 
@@ -543,7 +546,7 @@ uv run --locked doclens --image examples/sample_document.png --question "What is
 
 1. **I01 已实现**：将现有单次基线迁移为可复用模块，保持 A 的行为与设置，加入离线回归。
 2. **I02 已实现**数据隔离和离线评分；**I03 已实现**固定清单、顺序批量、恢复及调用上限；全局 token/金额预算仍待实现。
-3. 实现固定裁剪重读 B，先建立可比较结果。
+3. **I04 本地实现完成**：B 固定查看和配对评分；单题与 50 题对照已核验；下一步先改进定位坐标协议并核查区域质量，再考虑扩大规模。
 4. 实现 C 的有界工具循环，再接入 OCR 并评估增益。
 5. 完成候选区域/轨迹演示、冻结实验和课程报告。
 
@@ -556,3 +559,7 @@ uv run --locked doclens --image examples/sample_document.png --question "What is
 两种语言的三页图保持相同节点 ID 与连接关系，标签分别本地化。
 修改流程后请同步两个版本及说明；新增页面仍要标注目标设计与实际实现状态。
 当前功能、配置和示例应与代码同步更新；新增功能完成后再修改状态表。历史连接输出只作参考，不冒充新的评测结果。
+
+I04.1 新增明示 normalized_1000 定位协议及 8 项离线测试（共 107 项通过）；15 题真实诊断已核验：坐标与裁剪全部通过，但定性检查仅 3 张局部图完整覆盖目标证据；初答→最终 EM 为 11/15→10/15。历史 B50 结果采用 v1。见[协议与命令](../experiments/LOCALIZATION-V2.md)。
+
+I04.2 仅修订完整证据选区提示词；107 项测试通过，同一 15 题真实诊断已核验：EM 11/15→12/15，纠正 1 题且零 EM 退化；定性完整证据覆盖从 3/15 增至 8/15。见[执行方案](../experiments/LOCALIZATION-V2.md)。

@@ -18,6 +18,6 @@ def answer_question(prepared: PreparedInput, config: ModelConfig) -> QAResult:
     """对 prepare_input() 的结果执行一次请求；不打印、不保存、不重试。
 
     请求错误保留为 ModelRequestError，由 CLI 或未来批处理调用者处理。
-    当前仅有策略 A，待加入 B/C 时再扩展策略分派，避免提前创建空实现。
+    此函数保持策略 A；B 的固定编排由 inspection.run_batch 复用本函数作为初答。
     """
     return generate(prepared, config)

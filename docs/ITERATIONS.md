@@ -8,14 +8,47 @@
 
 ## 接手时先看 / Current handoff
 
-- I03.1 已通过 [PR #5](https://github.com/qiyaoshen/doclens/pull/5) 合并至 `a01bcf6`；远端合并记录与本地 main 已核对。I01/I02/I03 历史见下文。
-- 当前任务：**I03.2 — 固定 50 题训练集开发基线**；分支 `experiment/docvqa-dev50`，起点 `a01bcf6`，创建时工作区干净。
-- 已排除试跑的 5 张页面，从剩余 10,189 张训练页面中按固定种子 5015 抽取 50 张、每页 1 题；抽样元数据与题号已保存，图片清单已冻结并预检。
-- 运行清单：`runs/manifests/docvqa-train-dev50-5015.json`；运行目录：`runs/docvqa-train-dev50-5015`；总调用上限 50。已完成 50 次真实调用，ANLS=0.868、EM=0.82（41/50），共 50,788 tokens。
-- 执行/恢复/评分命令、复现步骤和错误分析约定见 [DEV50-5015](experiments/DEV50-5015.md)。全部 50 题结果与保存状态已核对，9 道非精确匹配题已查看原图，详见[结果分析](experiments/DEV50-5015-RESULTS.md)。下一步进入 I04 固定区域查看。
-- 已有验证：本轮 63 项离线测试通过；历史五题试跑 ANLS=0.977778、EM=0.8，不能替代本轮结果或正式基准。
+- **最新 I04.2**：完整证据选区提示词已修订，107 项离线测试通过，15 题真实诊断已核验：45 次调用、全部裁剪成功；初答→最终 EM 11/15→12/15，纠正 14568，零 EM 退化。完整局部证据 8/15（上轮 3/15），仍有 4 个不完整框、3 个错区。仅定位提示词变化，坐标协议仍 v2；新目录 `runs/docvqa-evidence-prompt-diag15`、最多 45 次请求。见 [I04.2 执行方案](experiments/LOCALIZATION-V2.md)。
 
-**English handoff:** PR #5 merged at `a01bcf6`. I03.2 completed on `experiment/docvqa-dev50`: all 50 fresh training questions completed, ANLS 0.868, EM 0.82 (41/50), 50,788 tokens. State/input/source hashes and recomputed scores agree. Visual review of all nine non-exact cases identifies three format/excess-scope cases, four clear title/value mismatches and two ambiguity cases; raw scores remain unchanged. See [results](experiments/DEV50-5015-RESULTS.md). The 63 offline tests passed during preparation; verification made no additional requests. Next: review/commit, then I04 fixed inspection.
+- **上一轮 I04.1**：坐标协议 v2 已实现，107 项离线测试通过；15 题真实诊断已核验：45 次调用，15/15 坐标与裁剪通过（含原 11 道失败题）；14 completed、1 abstained。完整局部证据仅 3 题，其余存在截断/错区。见 [协议、诊断与命令](experiments/LOCALIZATION-V2.md)。旧 50 题结果保持不变，不能在新代码下恢复旧运行。
+
+- I03.2 已通过 [PR #6](https://github.com/qiyaoshen/doclens/pull/6) 合并至 `11ebdef`；GitHub 合并记录与本地 main 一致，起始工作区干净。
+- 当前任务：**I04 — B 固定区域查看与对照评分**；分支 `feat/fixed-inspection`，起点 `11ebdef`。本地实现和 99 项离线测试通过，尚未提交。
+- 已实现：初答 → 模型定位 → 严格校验/裁剪 → 整页与局部共同重答；三阶段逐请求记账、预算、原子保存、保守恢复，以及 B 自身修正率和独立 A/B 配对报告。
+- B 单题真实运行已核验：题号 30614，三次请求和一次裁剪全部完成；初答/重答均为 March 16, 1953，ANLS=EM=1；3,456 tokens、4.779202 秒。定位与原图底部日期一致；本题初答已正确，无纠错收益结论。
+- 50 题 B 已核验：139 次调用、157,874 tokens，39 题完成查看、11 题坐标校验失败保留初答；初答→最终 ANLS 0.869667→0.862167、EM 0.82→0.80，EM 纠正 0/9、退化 1/41，另有一题 ANLS 部分改善。详见 [B 结果](experiments/DEV50-5015-B-RESULTS.md)。
+- 下一步：保留本轮 B 候选基线，评估 OCR/版面候选区域作为独立变体；随后安排更广范围验证。当前没有净评分收益；不把历史 A→B 的初答波动算作裁剪纠错。
+- 历史 A 开发基线：50/50 完成，ANLS=0.868、EM=0.82、50,788 tokens；完整结果保持原样，见 [DEV50](experiments/DEV50-5015-RESULTS.md)。源码变化后可离线评分旧状态，但不可在新源码下恢复旧运行。
+
+**English handoff:** PR #6 merged at `11ebdef`. I04 is implemented locally on `feat/fixed-inspection`, with 99 offline tests passing. B has initial/localize/crop/reread, per-request persistence/budgeting, conservative recovery, retained-answer scoring and A/B pairing. The real smoke test for question 30614 completed and was verified: both answers match, 3 calls, 3,456 tokens, 4.779202 s. The crop correctly contains the bottom date and reproduces the saved hash. There is no accuracy-gain evidence from this already-correct case. See [fixed inspection](experiments/FIXED-INSPECTION.md). The subsequent 50-question B comparison completed and was verified: 139 calls, 157,874 tokens, 39 completed inspections and 11 invalid-coordinate fallbacks. Final ANLS 0.862167 / EM 0.80 versus initial 0.869667 / 0.82; no net gain. See [B results](experiments/DEV50-5015-B-RESULTS.md). I04.1 now implements an explicit normalized_1000 protocol with 107 offline tests passing; the 15-question real diagnostic is verified: 45 calls, all coordinates/crops valid, 14 completed and one abstention. Initial→final EM 11/15→10/15; qualitative review finds complete target evidence in only 3 crops. I04.2 now revises only the localization prompt; 107 tests and the same 15-question preflight pass. The real diagnostic now completed: 45 calls, 59,265 tokens, initial→final EM 11/15→12/15, one correction and no EM regressions. Complete crop evidence improved 3→8/15, with remaining wrong/partial regions. Next: evaluate OCR/layout candidates as a separate variant. Changes are not yet committed.
+
+## I04.2 — 完整证据选区提示词（2026-11-20，真实诊断已核验）
+
+- 仅修订定位提示词：目标实体/行、标题阅读顺序、完整标签与值、句段及换行覆盖。不包含题号或参考答案。
+- 坐标协议、初答/重答、裁剪、预算和评分不变；配置对比仅 localization_prompt_hash 变化。107 项离线测试通过，同一 15 题预检无 API 调用。
+- 使用新目录 `runs/docvqa-evidence-prompt-diag15`，实际 45 次调用、59,265 tokens，15 题全部完成，无拒答/未知请求。初答→最终 ANLS 0.777778→0.886111、EM 11/15→12/15；14568 纠正、零 EM 退化。历史产物保留。
+- 执行命令、版本摘要与评测方案见 [实验文档 I04.2](experiments/LOCALIZATION-V2.md)。全部裁剪重建及评分核验一致；完整证据 8、不完整 4、错区 3（定性审阅）。平均框面积 3.78%，最大 10.98%；完整证据和评分有所改善，但仍需评估 OCR/版面候选区域及未调参数据。分析未追加调用或修改代码。
+
+## I04.1 — 明示定位坐标协议（2026-11-20，本地完成，真实诊断已核验）
+
+- 新请求声明 normalized_1000，bbox 为 0–1000 整数；校验后转为内部 0–1。旧格式解析单独保留，不猜测或重算旧失败结果。
+- 新协议标识纳入配置摘要；初答/重答、评分、裁剪边距和三调用预算逻辑不变，无自动修复请求。
+- 新增 8 项测试，全部 107 项离线测试通过。旧 50 题 B 在内存重算评分一致，原始产物摘要未变。
+- 准备 15 题诊断清单并预检：旧 11 道坐标失败题与 4 道证据检查题，有意选择，仅作开发诊断。实际 45 次请求、54,494 tokens，15 次定位及裁剪通过，无失败或未知请求；1 次重答为 UNKNOWN。
+- 交接与完整执行命令见 [I04.1](experiments/LOCALIZATION-V2.md)。本次实测坐标格式改善，但逐一查看 15 张裁剪，完整证据 3 题、不完整 7 题、错区 5 题（定性检查，非官方定位指标）；初答→最终 ANLS 0.777778→0.763889、EM 11/15→10/15。原始状态/评分摘要、源码/配置与全部裁剪已核验；本轮分析无新增调用或代码更改。
+
+## I04 — 固定区域查看与配对评分（2026-11-20，本地完成）
+
+- 新增 `tools/crop.py`：0–1 候选框严格 JSON 解析、像素映射、2% 边距、最多 2 倍插值放大、尺寸/大小限制及工具轨迹；原图不变，不输出 Base64 日志。
+- `models/client.py` 共用传输处理，保留 A 原请求与响应格式；新增定位和整页+局部重答。无新依赖，无参数升级。
+- 新增 `inspection.py`：B 的 run/score CLI，独立 inspection-v1 状态、三阶段逐请求预留与持久化、limited 回退及未知请求不重发。固定编排尚未抽象为通用 agent 控制器。
+- 新增 `evaluation/inspection.py`：以完整清单计分、执行状态与评分状态分开、B 自身初答/最终变化，以及独立 A/B 逐题比较；历史 A 状态不修改。
+- 新增 36 项离线测试，合计 **99 项通过**。覆盖严格坐标、裁剪像素、工具中断、所有阶段请求前/后保存失败、调用预算、已知答案保留、未知用量、答案隔离、配对兼容性和原基线回归。
+- 本地验证：完整离线测试；原 baseline dry-run；B 单题清单预检 api_calls=0。题号 30614 按 DEV50 固定顺序取第一题，不按分数挑选。测试与预检不读取真实 `.env`、不调用模型。
+- 真实验证：题号 30614 的初答、定位 JSON、整页+局部重答均正常；初答和最终答案均正确。总用量 3,456 tokens，耗时 4.779202 秒。原图与局部图已目视核对，离线重建局部图摘要一致，内存重算评分与保存文件一致；核验没有追加调用。
+- 批量真实验证：50 题 B 使用 139 次请求，模型均正常返回；11 次定位均因坐标超出 0–1 范围而保留初答，39 个裁剪可按摘要复现。全量评分与保存报告一致；最终 ANLS=0.862167、EM=0.80；B 自身 0 次 EM 纠正、1 次 EM 退化及 1 次 ANLS 部分改善。关键变化与原图/裁剪已核查，详见 [B 结果](experiments/DEV50-5015-B-RESULTS.md)。本轮只更新结果文档，没有追加请求或修改推理/评分代码。
+- 限制：批量结果没有显示净评分收益，22% 定位违反坐标协议；EXIF 旋转图片裁剪时拒绝；运行器不自动落盘局部图，本次仅为审阅手动复现到忽略目录。无 OCR/C 自适应循环/演示；全局 token 和金额不是硬上限。
+- 文档：[I04 使用与状态约定](experiments/FIXED-INSPECTION.md)；已同步双语指南和实验入口。已补充单题与 50 题真实结果及后续诊断方向，不能以 mock 结果宣称准确率提升。
 
 ## I03.2 — 50 题开发基线与错误分析（2026-11-19）
 
@@ -27,7 +60,7 @@
 - 真实结果：ANLS=0.868、EM=0.82（41/50）；6 题 ANLS=0、3 题部分分。prompt=50,519、completion=269、total=50,788 tokens；无未知用量。平均题目耗时 1.65682 秒，最大 2.139 秒，合计 82.841 秒（不等于整条命令墙钟耗时）；金额未估算。
 - 核验：state、清单、全部图片、标注和源码摘要一致，保存预测与内存重新评分一致；全部 9 道非精确匹配题已查看原图。3 道格式/范围差异、4 道明确标题/数值错误、2 道问题或参考范围歧义；不以人工分类替换原评分。详见新增 `docs/experiments/DEV50-5015-RESULTS.md`。
 - 本次核验与文档更新无额外模型调用，不改源码、提示词、参考答案、预测或评分规则。
-- 下一步：评审/提交本轮数据与结果文档，再进入 I04 固定区域查看；后续 B/C 在全部相同 50 题上配对比较，记录纠正与退化，定位和重答均计入调用成本。
+- 已通过 PR #6 合并至 `11ebdef`。下一步进入 I04 固定区域查看；后续 B/C 在全部相同 50 题上配对比较，记录纠正与退化，定位和重答均计入调用成本。
 
 ## I03.1 — 真实数据开发试跑（2026-11-19）
 
@@ -196,6 +229,8 @@ git diff --check
 这是后续任务拆分，不表示已完成或已分配给某位成员。
 
 ## 既有里程碑
+
+- `11ebdef` / [PR #6](https://github.com/qiyaoshen/doclens/pull/6)：50 题训练基线及逐题错误分析，ANLS=0.868、EM=0.82。
 
 - `a01bcf6` / [PR #5](https://github.com/qiyaoshen/doclens/pull/5)：真实 DocVQA 数据来源与五题试跑结果，ANLS=0.977778、EM=0.8。
 

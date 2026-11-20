@@ -12,7 +12,7 @@ I02 支持原版单页 DocVQA（2020 Task 1 / SP-DocVQA）的本地标注 JSON�
 
 格式参考 [DocVQA 官方数据说明](https://site.docvqa.org/datasets)。实际数据须从该页面链接的 RRC 门户登录下载，
 并遵守下载页的使用条件；公开研究数据不等于可以无条件再分发。真实数据已准备在本地并保持不纳入 Git；来源、校验值和当前进展见[五题试跑记录](PILOT-5015.md)。
-最新真实数据结果见[50 题训练集开发基线](../experiments/DEV50-5015-RESULTS.md)（ANLS=0.868、EM=0.82）。不要把虚构样例分数或小规模开发集结果当作全量数据集效果。
+真实数据结果见[50 题 A 基线](../experiments/DEV50-5015-RESULTS.md)（ANLS=0.868、EM=0.82）和 [B 对照](../experiments/DEV50-5015-B-RESULTS.md)（ANLS=0.862167、EM=0.80；39 题完成查看、11 题保留初答）。不要把虚构样例分数或小规模开发集结果当作全量数据集效果。
 
 ## 获取与目录约定
 
@@ -74,7 +74,7 @@ print(samples[0].sample_id, prepared.size)
 `status` 可为 `completed`、`failed`、`abstained`、`not_run`、`needs_review`。
 `answer` 和 `finish_reason` 可以是 null；completed 的非空答案还需 finish_reason=stop 才能评分。
 未运行的题可以不出现在预测数组中，评分器仍补成 not_run 并计零分。
-本轮只处理单次基线，不接受 B/C 的 limited 状态；最后有效答案及修正率在后续策略迭代加入。
+此通用预测接口只处理评分状态，不直接接受 B 的 limited 执行状态。I04 的 [B 评分适配](../experiments/FIXED-INSPECTION.md)将保留的完整答案映射为评分输入，并单独保存 execution_status；已加入自身修正率和 A/B 配对报告。
 
 在仓库根目录执行：
 
