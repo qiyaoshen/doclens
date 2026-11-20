@@ -1,0 +1,320 @@
+"""B 固定查看运行器：初答、定位、裁剪、重答；每个外部请求独立记账。
+
+独立 inspection-v1 状态避免改写 I03 的历史单次运行。共享冻结输入、
+原子存储和 A 初答实现；仅 --execute 读取账号并调用模型。
+"""
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import time
+
+from doclens.config import ModelConfig, load_config
+from doclens.data.manifest import load_manifest, preflight, prepare_sample, validate_manifest
+from doclens.models.client import LOCALIZE_PROMPT, REREAD_PROMPT, ModelRequestError, locate_region, reread_region
+from doclens.runner import _configuration, _now, code_hash
+from doclens.service import answer_question
+from doclens.storage import content_hash, read_checked, run_lock, write_checked
+from doclens.tools.crop import CROP_SETTINGS, LOCALIZATION_PROTOCOL, crop_region, parse_localization
+
+PHASES = ("initial", "localize", "reread")
+STATUSES = {"not_run", "in_progress", "completed", "limited", "failed", "abstained", "needs_review"}
+
+
+def configuration(config: ModelConfig, max_calls: int) -> dict:
+    """继承 A 的初答参数；额外提示词和工具参数进入恢复兼容性摘要。"""
+    result = _configuration(config, max_calls)
+    result.update(strategy="fixed_inspection", localization_prompt_hash=content_hash(LOCALIZE_PROMPT),
+                  reread_prompt_hash=content_hash(REREAD_PROMPT), crop_settings=dict(CROP_SETTINGS),
+                  localization_protocol=LOCALIZATION_PROTOCOL)
+    return result
+
+
+def _save(directory: Path, state: dict) -> None:
+    state["updated_at"] = _now()
+    write_checked(directory / "state.json", state)
+
+
+def valid_answer(response: dict | None) -> bool:
+    """UNKNOWN 是完整但拒答的响应；截断和空值不能替换已知答案。"""
+    return bool(response and response.get("finish_reason") == "stop"
+                and isinstance(response.get("answer"), str) and response["answer"].strip())
+
+
+def load_state(directory: Path) -> dict:
+    """读取并核对逐调用账本；未知请求保留额度，错误状态不猜测修复。"""
+    s = read_checked(directory / "state.json")
+    required = {"schema_version", "run_id", "manifest", "config", "config_hash", "code_hash",
+                "created_at", "updated_at", "calls_reserved", "stop_reason", "records"}
+    if set(s) != required or s["schema_version"] != "inspection-v1":
+        raise ValueError("Unsupported fixed-inspection state schema.")
+    validate_manifest(s["manifest"])
+    config = s["config"]
+    if not isinstance(config, dict) or config.get("strategy") != "fixed_inspection":
+        raise ValueError("Invalid inspection configuration.")
+    budget = config.get("max_calls")
+    if type(budget) is not int or budget < 0 or content_hash(config) != s["config_hash"]:
+        raise ValueError("Invalid inspection configuration/budget.")
+    ids = [item["sample_id"] for item in s["manifest"]["samples"]]
+    if not isinstance(s["records"], dict) or set(ids) != set(s["records"]):
+        raise ValueError("Inspection records differ from the manifest.")
+    call_ids = []
+    for record in s["records"].values():
+        if not isinstance(record, dict) or not {"status", "answer", "finish_reason", "calls", "tools", "reason"}.issubset(record):
+            raise ValueError("Incomplete inspection record.")
+        if record["status"] not in STATUSES or not isinstance(record["calls"], list) or not isinstance(record["tools"], list):
+            raise ValueError("Invalid inspection status/trace.")
+        if record["answer"] is not None and not isinstance(record["answer"], str):
+            raise ValueError("Invalid saved answer.")
+        calls = record["calls"]
+        if any(not isinstance(c, dict) for c in calls):
+            raise ValueError("Invalid call record.")
+        if len(calls) > 3 or [c.get("phase") for c in calls] != list(PHASES[:len(calls)]):
+            raise ValueError("Invalid inspection phase order.")
+        if (record["status"] == "not_run") != (len(calls) == 0):
+            raise ValueError("Missing or unexpected call reservation.")
+        tools = record["tools"]
+        if len(tools) > 1 or any(not isinstance(t, dict) or t.get("tool") != "crop"
+                                or t.get("status") not in {"in_progress", "completed", "failed", "interrupted"}
+                                for t in tools):
+            raise ValueError("Invalid fixed-inspection tool trace.")
+        if tools and len(calls) < 2:
+            raise ValueError("Crop requires a saved localization call.")
+        if len(calls) == 3 and (not tools or tools[0]["status"] != "completed"):
+            raise ValueError("Reread requires a completed crop.")
+        for call in calls:
+            if not {"call_id", "phase", "status", "response", "at"}.issubset(call):
+                raise ValueError("Incomplete call record.")
+            if call["status"] not in {"in_progress", "returned", "failed", "needs_review"}:
+                raise ValueError("Invalid call status.")
+            if call["status"] == "returned":
+                response = call["response"]
+                if not isinstance(response, dict) or not {"answer", "finish_reason", "usage"}.issubset(response):
+                    raise ValueError("Missing saved response.")
+                if response["answer"] is not None and not isinstance(response["answer"], str):
+                    raise ValueError("Invalid response text.")
+            elif call["response"] is not None:
+                raise ValueError("Unexpected response for an unfinished/failed call.")
+            if not isinstance(call["call_id"], str):
+                raise ValueError("Invalid call ID.")
+            call_ids.append(call["call_id"])
+        if any(c["status"] != "returned" for c in calls[:-1]):
+            raise ValueError("Cannot advance past an unresolved/failed request.")
+        # 最终输出必须来自完整持久化的回答阶段；定位 JSON 不能被误当答案。
+        usable = [c["response"] for c in calls if c["phase"] != "localize" and valid_answer(c["response"])]
+        expected = usable[-1] if usable else None
+        if (record["answer"], record["finish_reason"]) != ((expected["answer"], "stop") if expected else (None, None)):
+            raise ValueError("Final answer does not match the last valid saved response.")
+        if record["status"] in {"completed", "abstained"} and (len(calls) != 3 or not valid_answer(calls[-1]["response"])):
+            raise ValueError("Incomplete inspection cannot be completed.")
+        if record["status"] == "limited" and expected is None:
+            raise ValueError("Limited inspection requires a retained complete answer.")
+        if record["status"] in {"failed", "needs_review"} and expected is not None:
+            raise ValueError("Known complete answers must be retained as limited results.")
+        if record["status"] in {"completed", "abstained"}:
+            abstained = record["answer"].strip().upper() == "UNKNOWN"
+            if abstained != (record["status"] == "abstained"):
+                raise ValueError("Answer and abstention status disagree.")
+        if record["status"] != "in_progress" and any(c["status"] == "in_progress" for c in calls):
+            raise ValueError("Unfinished call cannot belong to a terminal sample.")
+    if type(s["calls_reserved"]) is not int or s["calls_reserved"] != len(call_ids) or len(call_ids) > budget:
+        raise ValueError("Inspection call ledger is inconsistent.")
+    if sorted(call_ids) != sorted(f"{s['run_id']}:{i}" for i in range(1, len(call_ids) + 1)):
+        raise ValueError("Inspection call IDs are inconsistent.")
+    return s
+
+
+class StopInspection(Exception):
+    """已知的流程终止原因；不捕获存储错误或进程中断。"""
+
+    def __init__(self, reason: str, *, halt: bool = False, unknown: bool = False):
+        self.reason, self.halt, self.unknown = reason, halt, unknown
+
+
+def _call(state: dict, record: dict, directory: Path, phase: str, request):
+    """先原子持久化预留，再请求；响应和最后有效答案一并保存。"""
+    if state["calls_reserved"] >= state["config"]["max_calls"]:
+        raise StopInspection("call_budget_exhausted")
+    state["calls_reserved"] += 1
+    call = {"call_id": f"{state['run_id']}:{state['calls_reserved']}", "phase": phase,
+            "status": "in_progress", "response": None, "at": _now()}
+    record["calls"].append(call)
+    record["status"] = "in_progress"
+    _save(directory, state)
+    started = time.perf_counter()
+    failure = None
+    try:
+        response = request().to_dict()
+    except ModelRequestError as exc:
+        call.update(status="needs_review" if exc.outcome_unknown else "failed", http_status=exc.status_code)
+        failure = StopInspection("connection_unknown" if exc.outcome_unknown else "api_error",
+                                 halt=exc.outcome_unknown or exc.status_code in {401, 403, 429},
+                                 unknown=exc.outcome_unknown)
+    else:
+        call.update(status="returned", response=response)
+        if phase != "localize" and valid_answer(response):
+            record.update(answer=response["answer"], finish_reason="stop")
+    call["elapsed_seconds"] = round(time.perf_counter() - started, 6)
+    _save(directory, state)  # 写失败即退出，不能继续下一次外部请求。
+    if failure:
+        raise failure
+    return response
+
+
+def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelConfig,
+              max_calls: int, *, resume: bool = False) -> dict:
+    """每题最多三次模型调用、一次裁剪；无自动重试，不读取标准答案。
+
+    任何中断中的题在恢复时整体终止，跳过剩余阶段。已知完整初答仍可
+    作为 limited 输出；不明请求另以调用级 needs_review 标识并保留额度。
+    """
+    preflight(manifest, image_root)
+    cfg, revision = configuration(config, max_calls), code_hash()
+    directory.mkdir(parents=True, exist_ok=True)
+    with run_lock(directory):
+        if resume:
+            s = load_state(directory)
+            if s["manifest"] != manifest or s["config"] != cfg or s["code_hash"] != revision:
+                raise ValueError("Manifest/configuration/code changed; do not resume this run.")
+            for record in s["records"].values():
+                if record["status"] == "in_progress":
+                    for call in record["calls"]:
+                        if call["status"] == "in_progress":
+                            call["status"] = "needs_review"
+                    for tool in record["tools"]:
+                        if tool["status"] == "in_progress":
+                            tool["status"] = "interrupted"
+                    record.update(status="limited" if record["answer"] is not None else "needs_review",
+                                  reason="interrupted_inspection")
+            _save(directory, s)
+        else:
+            if any(p.name != ".lock" for p in directory.iterdir()):
+                raise ValueError("Run directory is not empty; use --resume or a new directory.")
+            s = {"schema_version": "inspection-v1", "run_id": directory.name, "manifest": manifest,
+                 "config": cfg, "config_hash": content_hash(cfg), "code_hash": revision, "created_at": _now(),
+                 "calls_reserved": 0, "stop_reason": None,
+                 "records": {x["sample_id"]: {"status": "not_run", "answer": None, "finish_reason": None,
+                             "calls": [], "tools": [], "reason": None} for x in manifest["samples"]}}
+            _save(directory, s)
+        s["stop_reason"] = "finished"
+        for item in manifest["samples"]:
+            record = s["records"][item["sample_id"]]
+            if record["status"] != "not_run":
+                continue
+            if s["calls_reserved"] >= max_calls:
+                s["stop_reason"] = "call_budget_exhausted"
+                break
+            started = time.perf_counter()
+            prepared = prepare_sample(item, image_root)
+            halt = False
+            try:
+                initial = _call(s, record, directory, "initial", lambda: answer_question(prepared, config))
+                if not valid_answer(initial):
+                    raise StopInspection("invalid_initial_response")
+                # 定位和查看必须有完整的两次额度，避免花费定位后无法读取工具结果。
+                if max_calls - s["calls_reserved"] < 2:
+                    raise StopInspection("insufficient_inspection_budget", halt=True)
+                location = _call(s, record, directory, "localize", lambda: locate_region(prepared, config))
+                if not valid_answer(location):
+                    raise StopInspection("invalid_localization_response")
+                try:
+                    region = parse_localization(location["answer"])
+                except ValueError:
+                    raise StopInspection("invalid_region") from None
+                tool = {"tool": "crop", "status": "in_progress", "bbox": region.as_list(), "at": _now()}
+                record["tools"].append(tool)
+                _save(directory, s)
+                tool_started = time.perf_counter()
+                try:
+                    crop, trace = crop_region(prepared, region)
+                except (ValueError, OSError):
+                    tool.update(status="failed", elapsed_seconds=round(time.perf_counter() - tool_started, 6))
+                    raise StopInspection("crop_failed") from None
+                tool.update(trace, status="completed")
+                _save(directory, s)
+                final = _call(s, record, directory, "reread", lambda: reread_region(prepared, crop, config))
+                if not valid_answer(final):
+                    raise StopInspection("invalid_reread_response")
+                record["status"] = "abstained" if final["answer"].strip().upper() == "UNKNOWN" else "completed"
+            except StopInspection as exc:
+                record.update(status="limited" if record["answer"] is not None else
+                              ("needs_review" if exc.unknown else "failed"), reason=exc.reason)
+                halt = exc.halt
+                if halt:
+                    s["stop_reason"] = exc.reason
+            record["elapsed_seconds"] = round(time.perf_counter() - started, 6)
+            _save(directory, s)
+            if halt:
+                break
+        _save(directory, s)
+        return summarize(s)
+
+
+def summarize(state: dict) -> dict:
+    """汇总所有阶段用量；缺失用量与不明请求不算作零成本。"""
+    records = list(state["records"].values())
+    calls = [call for r in records for call in r["calls"]]
+    totals = dict.fromkeys(("prompt_tokens", "completion_tokens", "total_tokens"), 0)
+    unknown = 0
+    for call in calls:
+        usage = (call["response"] or {}).get("usage")
+        if not isinstance(usage, dict) or any(type(usage.get(k)) is not int or usage[k] < 0 for k in totals):
+            unknown += 1
+        else:
+            for key in totals:
+                totals[key] += usage[key]
+    observed = [r["elapsed_seconds"] for r in records if "elapsed_seconds" in r]
+    tools = [t for r in records for t in r["tools"]]
+    return {"run_id": state["run_id"], "sample_count": len(records), "calls_reserved": len(calls),
+            "max_calls": state["config"]["max_calls"],
+            "status_counts": dict(Counter("needs_review" if r["status"] == "in_progress" else r["status"] for r in records)),
+            "phase_call_counts": dict(Counter(c["phase"] for c in calls)),
+            "unresolved_calls": sum(c["status"] in {"in_progress", "needs_review"} for c in calls),
+            "tool_attempts": len(tools), "tool_completed": sum(t["status"] == "completed" for t in tools),
+            "known_token_subtotal": totals, "calls_with_unknown_usage": unknown,
+            "observed_sample_latency_seconds": {"observed_count": len(observed),
+                "mean": sum(observed) / len(observed) if observed else None, "max": max(observed) if observed else None},
+            "monetary_cost": None, "stop_reason": state["stop_reason"]}
+
+
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    run = commands.add_parser("run", help="Preflight B by default; --execute makes billable requests")
+    run.add_argument("--manifest", type=Path, required=True)
+    run.add_argument("--image-root", type=Path, required=True)
+    run.add_argument("--run-dir", type=Path, required=True)
+    run.add_argument("--max-calls", type=int, required=True)
+    run.add_argument("--execute", action="store_true")
+    run.add_argument("--resume", action="store_true")
+    score = commands.add_parser("score", help="Offline B scoring and optional paired A comparison")
+    score.add_argument("--run-dir", type=Path, required=True)
+    score.add_argument("--annotations", type=Path, required=True)
+    score.add_argument("--baseline-run", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "score":
+            from doclens.evaluation.inspection import score_run
+            result = score_run(args.run_dir, args.annotations, args.baseline_run)
+        else:
+            manifest = load_manifest(args.manifest)
+            if args.max_calls < 0:
+                raise ValueError("max_calls must be nonnegative.")
+            preflight(manifest, args.image_root)
+            if args.execute:
+                result = run_batch(manifest, args.image_root, args.run_dir, load_config(), args.max_calls, resume=args.resume)
+            else:
+                result = {"mode": "preflight", "strategy": "fixed_inspection", "sample_count": len(manifest["samples"]),
+                          "normal_path_calls": 3 * len(manifest["samples"]), "max_calls": args.max_calls, "api_calls": 0,
+                          "note": "Account and saved-run compatibility are checked only during execution."}
+    except (ValueError, OSError) as exc:
+        parser.error(str(exc))
+    except KeyboardInterrupt:
+        parser.exit(130, "Interrupted. Resume will not resend unfinished calls.\n")
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,13 +1,15 @@
-# 单次基线实验 / Single-pass experiments
+# 实验运行 / Running experiments
 
 [中文指南](../design/README.zh-CN.md) · [English guide](../design/README.en.md) · [数据与评分](../data/README.md) · [迭代交接](../ITERATIONS.md)
 
 最新运行：[50 题训练集开发基线 / DEV50-5015](DEV50-5015.md)已完成并核验，ANLS=0.868、EM=0.82；见[结果与九题分析](DEV50-5015-RESULTS.md)。
 
-## I03 当前范围
+B 固定区域查看及 50 题对照已核验：139 次调用，39 题完成查看、11 题定位坐标无效；最终 ANLS=0.862167、EM=0.80，未观察到净评分提升。见 [B 结果与变化分析](DEV50-5015-B-RESULTS.md)，实现、命令及状态约定见 [I04](FIXED-INSPECTION.md)。以下命令继续描述 A 基线；B 使用独立入口和状态格式。
+
+## I03 单次基线范围
 
 已支持小规模、顺序执行的 A 单次问答：固定清单 → 本地预检 → 模型回答 → 保存状态 → 离线评分。
-不含并发、B/C、OCR、自动重试、自动重跑失败样本或金额估算。真实 DocVQA 的[五题训练集试跑](../data/PILOT-5015.md)已完成，尚无正式基准结果。
+A 运行器不含 B/C、并发、OCR、自动重试、自动重跑失败样本或金额估算；B 见上述独立入口。真实 DocVQA 的[五题训练集试跑](../data/PILOT-5015.md)已完成，尚无正式基准结果。
 自动化测试只使用模拟模型；开发者已完成虚构图片单题、真实 DocVQA 五题试跑与 50 题开发基线调用并核验（详见交接记录）。下方带 `--execute` 的命令才会真实上传图片和问题、调用 DeepSeek 并产生费用。
 
 ## 1. 固定题目清单（纯本地）
@@ -131,3 +133,7 @@ Atomic snapshot failures stop scheduling. An OS file lock excludes simultaneous 
 Known token subtotals and unknown-usage counts are separate. Monetary cost remains null; only call count and per-request output tokens
 are capped, not total tokens or money. Latency summarizes observed samples only. No real dataset benchmarks were run during this iteration.
 All 63 offline tests pass. Adaptive tools, B/C comparisons and large-scale execution remain planned.
+
+Localization protocol v2 is implemented; 107 offline tests pass. The 15-question diagnostic completed: all coordinates/crops were valid, but evidence coverage remains weak and re-reading gave no net score gain. See [protocol and diagnostic commands](LOCALIZATION-V2.md).
+
+I04.2 revises only the evidence-localization prompt; 107 offline tests pass. The same 15-question diagnostic is verified: EM 11/15→12/15 with one correction, and complete crop evidence 3→8/15 by qualitative review; see [execution plan](LOCALIZATION-V2.md).
