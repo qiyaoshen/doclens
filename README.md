@@ -41,3 +41,7 @@ but showed no within-run correction benefit. The results record the A rerun
 after a connection failure, independent initial answers and comparison limits.
 
 For a local replay of the completed VAL50 runs, run `uv run --locked python examples/replay_val50.py` and open `runs/demo/val50.html`. The [iteration notes](docs/ITERATIONS.md) list the required local data and case selection options.
+
+The [paired C1/C2 evaluation](docs/experiments/PAIRED-VAL20-5018-RESULTS.md) summarizes the shared-answer experiment for the course report.
+
+For optional live single-page QA, run `uv run --locked python examples/live_demo.py` and open the printed local URL. Choose a JPEG, PNG or WebP image, enter a question, and submit once to call the configured DeepSeek model. Stop with Ctrl+C.

@@ -8,7 +8,13 @@
 
 ## 接手时先看 / Current handoff
 
-PR #12 已合并至 `71d7af9`，I09 回放页已由用户验收。当前开发分支为 `experiment/c2-paired-decisions`。
+PR #12 已合并至 `71d7af9`，I09 回放页已由用户验收。I10 工作分支为 `experiment/c2-paired-decisions`。
+
+## I11 — 简易实时问答与报告材料
+
+PR #13 已合并至 `1f1dbdb`；I09 页面验收和 I10 配对实验已完成。本轮分支 `feat/minimal-live-demo`。在仓库根目录运行 `uv run --locked python examples/live_demo.py`，打开终端打印的本机地址，上传一张图并填写问题，点击提交后触发一次策略 A 请求。关闭服务使用 Ctrl+C。
+
+新增[配对实验结果摘要](experiments/PAIRED-VAL20-5018-RESULTS.md)，将两种决策提示的共用初答结果与独立初答的 VAL50 区分。课堂报告可以独立使用表格、案例和局限。演示仅依赖现有项目环境。实际 HTTP 测试使用示例图片和模拟模型，覆盖打开页面、有效提交、无效图片、缺少页面令牌；162 项离线测试通过。真实云端和浏览器视觉验收未在本轮执行。
 
 ## I10.2 — 固定新 20 页的 C1/C2 共用初答实验（实测已核验）
 
