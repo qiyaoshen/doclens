@@ -25,6 +25,9 @@ Both guides include requirements, feature status, setup instructions, a complete
 example, architecture, evaluation and testing plans, troubleshooting, and
 collaboration guidelines, with PNG diagrams and editable draw.io sources.
 
-Localization protocol v2 is implemented; 107 offline tests pass. The 15-question diagnostic completed: all coordinates/crops were valid, but evidence coverage remains weak and re-reading gave no net score gain. See [protocol and diagnostic commands](docs/experiments/LOCALIZATION-V2.md).
-
-I04.2 revises only the evidence-localization prompt; 107 offline tests pass. The same 15-question diagnostic is verified: EM 11/15→12/15 with one correction, and complete crop evidence 3→8/15 by qualitative review; see [execution plan](docs/experiments/LOCALIZATION-V2.md).
+Current development: optional OCR candidate selection and targeted rereading are
+implemented, with 133 offline tests passing. The local 15-image OCR preparation
+is complete. The OCR-selection diagnostic showed no net EM gain and higher token
+usage; see the [results](docs/experiments/OCR-SELECTION-RESULTS.md). See the
+[OCR selection experiment](docs/experiments/OCR-SELECTION.md) and
+[iteration handoff](docs/ITERATIONS.md) for current progress.

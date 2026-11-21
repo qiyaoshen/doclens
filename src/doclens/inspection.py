@@ -11,6 +11,8 @@ from pathlib import Path
 import time
 
 from doclens.config import ModelConfig, load_config
+from doclens.ocr_selection import load_ocr_bundle, selection_payload, parse_selection, SELECTION_SETTINGS
+from doclens.models.client import OCR_SELECT_PROMPT, select_ocr_candidates
 from doclens.data.manifest import load_manifest, preflight, prepare_sample, validate_manifest
 from doclens.models.client import LOCALIZE_PROMPT, REREAD_PROMPT, ModelRequestError, locate_region, reread_region
 from doclens.runner import _configuration, _now, code_hash
@@ -22,12 +24,18 @@ PHASES = ("initial", "localize", "reread")
 STATUSES = {"not_run", "in_progress", "completed", "limited", "failed", "abstained", "needs_review"}
 
 
-def configuration(config: ModelConfig, max_calls: int) -> dict:
+def configuration(config: ModelConfig, max_calls: int, ocr_bundle: dict | None = None) -> dict:
     """继承 A 的初答参数；额外提示词和工具参数进入恢复兼容性摘要。"""
     result = _configuration(config, max_calls)
     result.update(strategy="fixed_inspection", localization_prompt_hash=content_hash(LOCALIZE_PROMPT),
                   reread_prompt_hash=content_hash(REREAD_PROMPT), crop_settings=dict(CROP_SETTINGS),
                   localization_protocol=LOCALIZATION_PROTOCOL)
+    if ocr_bundle is not None:
+        result.update(localization_source="ocr_candidates",
+                      localization_prompt_hash=content_hash(OCR_SELECT_PROMPT),
+                      localization_protocol="ocr_selected_ids_v1",
+                      ocr_bundle_hash=content_hash(ocr_bundle), selection_settings=dict(SELECTION_SETTINGS),
+                      ocr_preparation_seconds=sum(x["preparation_seconds"] for x in ocr_bundle.values()))
     return result
 
 
@@ -59,8 +67,13 @@ def load_state(directory: Path) -> dict:
     ids = [item["sample_id"] for item in s["manifest"]["samples"]]
     if not isinstance(s["records"], dict) or set(ids) != set(s["records"]):
         raise ValueError("Inspection records differ from the manifest.")
+    ocr_bundle = None
+    if config.get("localization_source") == "ocr_candidates":
+        ocr_bundle = read_checked(directory / "ocr-inputs.json")
+        if content_hash(ocr_bundle) != config.get("ocr_bundle_hash") or set(ocr_bundle) != set(ids):
+            raise ValueError("OCR snapshot differs from the recorded configuration.")
     call_ids = []
-    for record in s["records"].values():
+    for sid, record in s["records"].items():
         if not isinstance(record, dict) or not {"status", "answer", "finish_reason", "calls", "tools", "reason"}.issubset(record):
             raise ValueError("Incomplete inspection record.")
         if record["status"] not in STATUSES or not isinstance(record["calls"], list) or not isinstance(record["tools"], list):
@@ -83,6 +96,10 @@ def load_state(directory: Path) -> dict:
             raise ValueError("Crop requires a saved localization call.")
         if len(calls) == 3 and (not tools or tools[0]["status"] != "completed"):
             raise ValueError("Reread requires a completed crop.")
+        if ocr_bundle is not None and tools:
+            selected, region = parse_selection(calls[1]["response"]["answer"], ocr_bundle[sid])
+            if region is None or tools[0].get("selected_ids") != selected or tools[0].get("bbox") != region.as_list():
+                raise ValueError("Crop trace differs from the saved OCR selection.")
         for call in calls:
             if not {"call_id", "phase", "status", "response", "at"}.issubset(call):
                 raise ValueError("Incomplete call record.")
@@ -163,14 +180,17 @@ def _call(state: dict, record: dict, directory: Path, phase: str, request):
 
 
 def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelConfig,
-              max_calls: int, *, resume: bool = False) -> dict:
+              max_calls: int, *, resume: bool = False, ocr_directory: Path | None = None) -> dict:
     """每题最多三次模型调用、一次裁剪；无自动重试，不读取标准答案。
 
+    可选 ocr_directory 切换定位来源：加载冻结候选、选择编号、合并框；
+    不在计费运行中重做 OCR。无合适候选或选择无效时保留初答并记 limited。
     任何中断中的题在恢复时整体终止，跳过剩余阶段。已知完整初答仍可
     作为 limited 输出；不明请求另以调用级 needs_review 标识并保留额度。
     """
     preflight(manifest, image_root)
-    cfg, revision = configuration(config, max_calls), code_hash()
+    ocr_bundle = load_ocr_bundle(ocr_directory, manifest) if ocr_directory is not None else None
+    cfg, revision = configuration(config, max_calls, ocr_bundle), code_hash()
     directory.mkdir(parents=True, exist_ok=True)
     with run_lock(directory):
         if resume:
@@ -191,6 +211,8 @@ def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelCo
         else:
             if any(p.name != ".lock" for p in directory.iterdir()):
                 raise ValueError("Run directory is not empty; use --resume or a new directory.")
+            if ocr_bundle is not None:
+                write_checked(directory / "ocr-inputs.json", ocr_bundle)
             s = {"schema_version": "inspection-v1", "run_id": directory.name, "manifest": manifest,
                  "config": cfg, "config_hash": content_hash(cfg), "code_hash": revision, "created_at": _now(),
                  "calls_reserved": 0, "stop_reason": None,
@@ -215,14 +237,31 @@ def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelCo
                 # 定位和查看必须有完整的两次额度，避免花费定位后无法读取工具结果。
                 if max_calls - s["calls_reserved"] < 2:
                     raise StopInspection("insufficient_inspection_budget", halt=True)
-                location = _call(s, record, directory, "localize", lambda: locate_region(prepared, config))
+                selected = None
+                if ocr_bundle is None:
+                    location = _call(s, record, directory, "localize", lambda: locate_region(prepared, config))
+                else:
+                    entry = ocr_bundle[item["sample_id"]]
+                    try:
+                        payload = selection_payload(prepared.question, entry)
+                    except ValueError as exc:
+                        raise StopInspection(str(exc)) from None
+                    location = _call(s, record, directory, "localize",
+                                     lambda: select_ocr_candidates(prepared, payload, config))
                 if not valid_answer(location):
                     raise StopInspection("invalid_localization_response")
                 try:
-                    region = parse_localization(location["answer"])
+                    if ocr_bundle is None:
+                        region = parse_localization(location["answer"])
+                    else:
+                        selected, region = parse_selection(location["answer"], entry)
                 except ValueError:
-                    raise StopInspection("invalid_region") from None
+                    raise StopInspection("invalid_selection" if ocr_bundle is not None else "invalid_region") from None
+                if region is None:
+                    raise StopInspection("no_suitable_candidates")
                 tool = {"tool": "crop", "status": "in_progress", "bbox": region.as_list(), "at": _now()}
+                if selected is not None:
+                    tool["selected_ids"] = selected
                 record["tools"].append(tool)
                 _save(directory, s)
                 tool_started = time.perf_counter()
@@ -266,7 +305,7 @@ def summarize(state: dict) -> dict:
                 totals[key] += usage[key]
     observed = [r["elapsed_seconds"] for r in records if "elapsed_seconds" in r]
     tools = [t for r in records for t in r["tools"]]
-    return {"run_id": state["run_id"], "sample_count": len(records), "calls_reserved": len(calls),
+    result = {"run_id": state["run_id"], "sample_count": len(records), "calls_reserved": len(calls),
             "max_calls": state["config"]["max_calls"],
             "status_counts": dict(Counter("needs_review" if r["status"] == "in_progress" else r["status"] for r in records)),
             "phase_call_counts": dict(Counter(c["phase"] for c in calls)),
@@ -276,6 +315,11 @@ def summarize(state: dict) -> dict:
             "observed_sample_latency_seconds": {"observed_count": len(observed),
                 "mean": sum(observed) / len(observed) if observed else None, "max": max(observed) if observed else None},
             "monetary_cost": None, "stop_reason": state["stop_reason"]}
+    if state["config"].get("localization_source") == "ocr_candidates":
+        result.update(localization_source="ocr_candidates", ocr_bundle_hash=state["config"]["ocr_bundle_hash"],
+                      ocr_preparation_seconds=state["config"]["ocr_preparation_seconds"],
+                      fallback_reason_counts=dict(Counter(r["reason"] for r in records if r["reason"])))
+    return result
 
 
 def main(argv=None) -> int:
@@ -288,6 +332,7 @@ def main(argv=None) -> int:
     run.add_argument("--max-calls", type=int, required=True)
     run.add_argument("--execute", action="store_true")
     run.add_argument("--resume", action="store_true")
+    run.add_argument("--ocr-dir", type=Path, help="Use verified precomputed OCR candidates instead of model bbox")
     score = commands.add_parser("score", help="Offline B scoring and optional paired A comparison")
     score.add_argument("--run-dir", type=Path, required=True)
     score.add_argument("--annotations", type=Path, required=True)
@@ -302,12 +347,26 @@ def main(argv=None) -> int:
             if args.max_calls < 0:
                 raise ValueError("max_calls must be nonnegative.")
             preflight(manifest, args.image_root)
+            bundle = load_ocr_bundle(args.ocr_dir, manifest) if args.ocr_dir is not None else None
             if args.execute:
-                result = run_batch(manifest, args.image_root, args.run_dir, load_config(), args.max_calls, resume=args.resume)
+                result = run_batch(manifest, args.image_root, args.run_dir, load_config(), args.max_calls, resume=args.resume, ocr_directory=args.ocr_dir)
             else:
                 result = {"mode": "preflight", "strategy": "fixed_inspection", "sample_count": len(manifest["samples"]),
                           "normal_path_calls": 3 * len(manifest["samples"]), "max_calls": args.max_calls, "api_calls": 0,
                           "note": "Account and saved-run compatibility are checked only during execution."}
+                if bundle is not None:
+                    result["localization_source"] = "ocr_candidates"
+                    result["ocr_bundle_hash"] = content_hash(bundle)
+                    result["candidate_counts"] = {sid: len(e["candidates"]) for sid, e in bundle.items()}
+                    result["selection_inputs"] = {}
+                    for item in manifest["samples"]:
+                        sid = item["sample_id"]
+                        try:
+                            payload = selection_payload(item["question"], bundle[sid])
+                        except ValueError as exc:
+                            result["selection_inputs"][sid] = {"fallback_reason": str(exc)}
+                        else:
+                            result["selection_inputs"][sid] = {"payload_characters": len(payload)}
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     except KeyboardInterrupt:
