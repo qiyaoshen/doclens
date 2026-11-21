@@ -8,13 +8,42 @@
 
 ## 接手时先看 / Current handoff
 
-- PR #8 已合并至 `d3b657b`，本地 main/origin/main 与 GitHub 合并记录一致且起点干净；I05.1/I05.2 已合并，不再待提交。
-- **最新 I06.2**：分支 `feat/adaptive-inspection`，C1 单题真实 finish 链路已核验；新 20 题 train 实验已完成并核验：17 finish、3 crop、43 次请求，EM=0.90、ANLS=0.993889，全部最终答案与初答相同，47,627 tokens。157 项离线测试已通过；尚未提交或推送。
-- C1：初答 → 决策 → 直接结束或一次裁剪重答。正常 2/3 次调用；决策前预留重读额度。状态、动作、预算及离线评分已接通，不含 OCR 自适应分支或多轮循环。
-- 四组历史 B/OCR 报告重算一致，原始产物未修改。单题已正确回答并 finish：2 次请求、2,358 tokens，ANLS=EM=1。20 题真实 crop 分支也已核验；下一步建议收尾提交 C1，再冻结验证集做 A/B/C 对照。见 [I06.2 结果](experiments/ADAPTIVE-DEV20-5016-RESULTS.md)。
-- 历史 OCR 诊断：EM 11/15、ANLS 0.733333，纠正/退化各 1，111,359 tokens；保留可选变体，不替换默认 B。见 [结果](experiments/OCR-SELECTION-RESULTS.md)。
+- PR #9 已合并至 `164e308`；当前分支 `experiment/val50-abc-5017`，本轮协议、元数据和结果文档尚未提交。
+- **最新 I07（2026-11-22）**：A 补跑 50 题完成（49 completed、1 abstained），完整 A/B/C 的 EM=0.76/0.84/0.80、ANLS=0.884762/0.920620/0.918367。tokens=50,042/190,695/120,484。
+- B 自身初答→最终 EM 41→42，C 41→40；C 无自身纠错收益。相对独立 A 的 +8/+4 个百分点包含初答波动，不能全部算成工具增益。
+- 配置/源码/清单/原图和 A 重算评分通过；B/C 以新 A 在副本重配对，除 paired_baseline 外报告一致。新产物位于忽略目录 `runs/analysis/docvqa-val50-5017-complete/`，原四组记录及冻结元数据未改写。
+- 旧失败 A 的未知请求保留，实际顺序偏离已记录；原 B/C 报告仍绑定旧 A，不用于完整对照。分析没有新增 API 请求，源码仍为已通过 157 项测试的冻结版本。
+- 下一步先审阅并提交[完整实验结果](experiments/VAL50-ABC-5017-RESULTS.md)与交接记录，再确定答案可靠性检查或演示的开发范围；不再补跑本批，也不在本批调参后声称保留集收益。
 
-**English handoff:** PR #8 merged at `d3b657b`. C1 is implemented on `feat/adaptive-inspection`: unchanged initial answer, one finish/crop decision, optional single crop/reread, separate state/report schemas, and grouped action metrics. All 157 offline tests and the single-question preflight pass; four historical B/OCR reports reproduce unchanged. The real C smoke test passed: correct date, finish, two calls and 2,358 tokens. The new 20-page train run completed: 17 finish, 3 crop, 43 calls, unchanged EM 0.90 / ANLS 0.993889, 47,627 tokens. Traces, scores and all crop hashes are verified. Next recommendation: commit C1 and freeze held-out A/B/C evaluation. No commit or push yet; OCR routing and repeated loops remain future work.
+**English handoff:** The unchanged A replacement run is complete. A/B/C EM is 0.76/0.84/0.80 and ANLS 0.884762/0.920620/0.918367, using 50,042/190,695/120,484 tokens. B/C reports were re-paired against the replacement A in a separate ignored analysis directory. Original runs, selection and source remain untouched; no new API calls during analysis. Independent initial responses limit attribution to tools. Review/commit this experiment before selecting the next implementation scope.
+
+## I07 完整对照与 A 补跑核验（2026-11-22）
+
+- A 在 `runs/docvqa-val50-5017-a-rerun1` 完成，50 次响应，无未决请求或未运行题；47823 主动拒答，保留全 50 题分母。
+- 核验冻结配置、清单、源码与原图一致；A 保存报告/预测在副本重算完全一致，B/C 与新 A 配对报告已独立保存，12 个原始 JSON 摘要均未变。
+- 相对独立 A，B 有 4 题 EM 改善、0 题下降；C 有 4 题改善、2 题下降。47823/56301 在 B/C 初答已精确，不能算工具纠错；B 57248 的实质退化未体现于跨运行 EM，因为 A 也非精确，但 ANLS 明显下降。
+- 旧 A 故障和执行顺序偏离保留；累计 305 次已知响应、361,221 tokens，另有旧 A 1 次未知结果/用量预留。缓存与固定顺序限制延迟/金额解释。
+- 仅更新报告、双语入口和本交接；无代码/提示词/指标变更、模型调用或 Git 提交。源码测试未因文档变化重跑；文档链接与 diff 检查通过后交付。
+
+## I07 结果核验与恢复交接（2026-11-22）
+
+以下保留补跑前记录；恢复已完成，当前结论以上方完整对照为准。
+
+- 新增[部分结果报告](experiments/VAL50-ABC-5017-RESULTS.md)：记录 A 中断与运行顺序偏离、B/C 自身变化、独立初答差异、裁剪证据、指标与语义的区别、调用/用量及原始产物摘要。
+- B 3 次 EM 纠正、2 次退化；C 0 次纠正、1 次格式退化。C 的 9 道非精确初答均 finish，5 次 crop 初答均正确。B/C 最终 EM 差异的两题在初答时已不同，不能归因于工具纠错。
+- B 57248 在完整局部下仅返回单个引号；62139 B 裁剪错区、C 保留相邻图例答案。5518 的 B 得分改善发生在缺少全名的局部下；45157 的 C 局部截断年份但答对。答案、定位和最终指标须分别分析。
+- 仅更新实验/交接与中英文入口；未修改代码、提示词、数据选择、指标或原始 runs。状态校验、评分重算及 55 个裁剪重建通过；不因文档变更重跑源码测试。
+- A 恢复尚未执行：同配置新建 `runs/docvqa-val50-5017-a-rerun1`，额外最多 50 次请求，旧不明请求保留。之后在副本或独立分析位置补齐 A/B/C 比较，不覆盖原 B/C 报告。
+
+## I07 — 固定验证集 A/B/C 对照准备（2026-11-21）
+
+以下保留准备时记录；执行结果与异常处理见上方 2026-11-22 条目。
+
+- 本地 val 标注为 5,349 题、1,286 页，图片齐全，参考可供离线评分；记录文件摘要，不浏览参考内容挑题。
+- seed=5017 按页面抽样 50 页、每页一题；排除已有 75 页（实际与 val 路径无重合），检查选中图片内容摘要互异且不与既有开发图相同。倒序标注仍得到同一有序清单。
+- 新增 `val50-5017.selection.json` 与 [执行方案](experiments/VAL50-ABC-5017.md)；记录清单、源码/提示词与预期配置、预算、运行顺序和结果分析口径。原始清单位于忽略的 runs/manifests。
+- A/B/C 全部预检通过，50 图输入摘要/尺寸有效；无密钥读取、API 请求或真实运行目录。未修改推理源码、评分、提示词、模型设置或依赖。
+- 下一步由开发者依次执行 A/B/C，再用 val 标注离线评分及配对分析；不把 C/B 初答的独立波动算作工具纠错，也不把固定顺序的延迟差异直接当作算法速度结论。
 
 ## I06.2 — 单题核验与新 20 题开发清单（2026-11-21）
 

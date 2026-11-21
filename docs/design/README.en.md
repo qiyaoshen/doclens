@@ -1,5 +1,7 @@
 # DocLens usage and architecture guide
 
+> I07: The A rerun completed; all 50-question A/B/C results are verified: EM 0.76/0.84/0.80, ANLS 0.884762/0.920620/0.918367. Independent initial-answer differences are not causal tool gains; the failed A is retained. See [complete results and limitations](../experiments/VAL50-ABC-5017-RESULTS.md).
+
 > I06.1: C1 supports one finish/crop decision after the initial answer, with at most three calls and one crop. All 157 offline tests pass; the real smoke test passed (correct date, finish, two calls). The [20-question batch](../experiments/ADAPTIVE-DEV20-5016-RESULTS.md) completed: 17 finish, 3 crop, unchanged EM 0.90 / ANLS 0.993889. OCR routing and repeated adaptive loops remain planned. See [C1 instructions](../experiments/ADAPTIVE-INSPECTION.md).
 
 
@@ -15,7 +17,7 @@ This document covers **current usage and the target design**. Current implementa
 Single-image, single-request QA now uses reusable modules in `src/doclens/`, preserving `baseline.py` and adding offline unit/regression tests.
 The initial example is historical; the developer also completed one real I03 request on the synthetic image, with persistence and scoring verified in the handoff notes. I02 adds original single-page DocVQA adapters, reference isolation and offline ANLS/EM reports; see [data and scoring](../data/README.md).
 I03 adds frozen manifests, sequential baseline batches, call caps, atomic state/recovery and manifest scoring; see [experiment commands](../experiments/README.md).
-[B fixed inspection](../experiments/FIXED-INSPECTION.md) is implemented and tested offline; the real smoke test and [50-question comparison](../experiments/DEV50-5015-B-RESULTS.md) completed. B scored ANLS 0.862167 / EM 0.80, with 39 completed inspections and 11 invalid-coordinate fallbacks; no net score gain was observed. Local OCR and optional candidate selection are implemented; C1 bounded decisions are implemented; OCR routing, repeated loops and the demo remain planned. The five-question pilot and a [50-question training baseline](../experiments/DEV50-5015-RESULTS.md) completed; the latter scored ANLS 0.868 and EM 0.82. Held-out evaluation remains pending.
+[B fixed inspection](../experiments/FIXED-INSPECTION.md) is implemented and tested offline; the real smoke test and [50-question comparison](../experiments/DEV50-5015-B-RESULTS.md) completed. B scored ANLS 0.862167 / EM 0.80, with 39 completed inspections and 11 invalid-coordinate fallbacks; no net score gain was observed. Local OCR and optional candidate selection are implemented; C1 bounded decisions are implemented; OCR routing, repeated loops and the demo remain planned. The five-question pilot and a [50-question training baseline](../experiments/DEV50-5015-RESULTS.md) completed; the latter scored ANLS 0.868 and EM 0.82. Complete held-out A/B/C results and the A replacement-run explanation are available in I07 above.
 
 Open a `.drawio` file in draw.io / diagrams.net and switch between its three page tabs:
 1. Core architecture;
@@ -68,7 +70,7 @@ and business approval are outside the current scope.
 | Automatic persistence, batch scheduling and recovery | Sequential baseline runs, call caps and conservative recovery implemented; concurrency and global token/money caps planned |
 | Region localization, crop/resize and OCR | Localization, strict region validation and crop/resize implemented; real single-question integration verified; local OCR and optional candidate selection implemented |
 | B fixed inspection and C adaptive tool loop | B implemented; C1 finish/crop implemented with per-call budgets/persistence/recovery; repeated C loops planned |
-| DocVQA preparation, ANLS/EM scoring and comparison reports | JSON adapters, isolated references and offline single-pass scoring implemented; frozen manifests implemented; 50-question development baseline and case review verified; within-B revisions and A/B paired reports implemented; 50-question B verified with no net score gain; held-out evaluation pending |
+| DocVQA preparation, ANLS/EM scoring and comparison reports | JSON adapters, isolated references and offline single-pass scoring implemented; frozen manifests implemented; 50-question development baseline and case review verified; within-B revisions and A/B paired reports implemented; 50-question B verified with no net score gain; held-out A/B/C evaluation verified; replacement A and independent-generation limitations documented |
 | Candidate-region and trace demo | Planned |
 | Automated unit and regression suites | 157 offline tests passing, including C decisions, OCR selection, crop/tool, per-call recovery and paired-scoring tests |
 
