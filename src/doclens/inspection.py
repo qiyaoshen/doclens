@@ -1,7 +1,8 @@
-"""B 固定查看运行器：初答、定位、裁剪、重答；每个外部请求独立记账。
+"""B/C 共享的有界查看运行器；每个外部请求独立记账。
 
-独立 inspection-v1 状态避免改写 I03 的历史单次运行。共享冻结输入、
-原子存储和 A 初答实现；仅 --execute 读取账号并调用模型。
+B 使用 inspection-v1（固定定位，可选 OCR），C1 使用 adaptive-v1
+（finish/crop 决策，最多一次裁剪）。二者共享冻结输入、预算、原子保存、
+保守恢复和 A 初答；不同策略使用独立目录，仅 --execute 读取账号并调用模型。
 """
 
 import argparse
@@ -11,6 +12,8 @@ from pathlib import Path
 import time
 
 from doclens.config import ModelConfig, load_config
+from doclens.adaptive_policy import (ADAPTIVE_PROTOCOL, ADAPTIVE_SETTINGS, parse_decision, recorded_decision)
+from doclens.models.client import DECIDE_PROMPT, decide_action
 from doclens.ocr_selection import load_ocr_bundle, selection_payload, parse_selection, SELECTION_SETTINGS
 from doclens.models.client import OCR_SELECT_PROMPT, select_ocr_candidates
 from doclens.data.manifest import load_manifest, preflight, prepare_sample, validate_manifest
@@ -24,9 +27,16 @@ PHASES = ("initial", "localize", "reread")
 STATUSES = {"not_run", "in_progress", "completed", "limited", "failed", "abstained", "needs_review"}
 
 
-def configuration(config: ModelConfig, max_calls: int, ocr_bundle: dict | None = None) -> dict:
+def configuration(config: ModelConfig, max_calls: int, ocr_bundle: dict | None = None, *, adaptive: bool = False) -> dict:
     """继承 A 的初答参数；额外提示词和工具参数进入恢复兼容性摘要。"""
+    if adaptive and ocr_bundle is not None:
+        raise ValueError("C1 does not support OCR candidate selection.")
     result = _configuration(config, max_calls)
+    if adaptive:
+        result.update(strategy="bounded_adaptive", decision_prompt_hash=content_hash(DECIDE_PROMPT),
+                      decision_protocol=ADAPTIVE_PROTOCOL, adaptive_settings=dict(ADAPTIVE_SETTINGS),
+                      reread_prompt_hash=content_hash(REREAD_PROMPT), crop_settings=dict(CROP_SETTINGS))
+        return result
     result.update(strategy="fixed_inspection", localization_prompt_hash=content_hash(LOCALIZE_PROMPT),
                   reread_prompt_hash=content_hash(REREAD_PROMPT), crop_settings=dict(CROP_SETTINGS),
                   localization_protocol=LOCALIZATION_PROTOCOL)
@@ -51,16 +61,23 @@ def valid_answer(response: dict | None) -> bool:
 
 
 def load_state(directory: Path) -> dict:
-    """读取并核对逐调用账本；未知请求保留额度，错误状态不猜测修复。"""
+    """读取 B/C 账本并校验策略对应的阶段和终态；不猜测修复错误状态。"""
     s = read_checked(directory / "state.json")
     required = {"schema_version", "run_id", "manifest", "config", "config_hash", "code_hash",
                 "created_at", "updated_at", "calls_reserved", "stop_reason", "records"}
-    if set(s) != required or s["schema_version"] != "inspection-v1":
-        raise ValueError("Unsupported fixed-inspection state schema.")
+    if set(s) != required or s["schema_version"] not in {"inspection-v1", "adaptive-v1"}:
+        raise ValueError("Unsupported inspection state schema.")
     validate_manifest(s["manifest"])
     config = s["config"]
-    if not isinstance(config, dict) or config.get("strategy") != "fixed_inspection":
+    adaptive = s["schema_version"] == "adaptive-v1"
+    strategy = "bounded_adaptive" if adaptive else "fixed_inspection"
+    phases = ("initial", "decide", "reread") if adaptive else PHASES
+    if not isinstance(config, dict) or config.get("strategy") != strategy:
         raise ValueError("Invalid inspection configuration.")
+    if adaptive and (config.get("decision_protocol") != ADAPTIVE_PROTOCOL
+                     or config.get("adaptive_settings") != ADAPTIVE_SETTINGS
+                     or "localization_source" in config):
+        raise ValueError("Unsupported adaptive policy configuration.")
     budget = config.get("max_calls")
     if type(budget) is not int or budget < 0 or content_hash(config) != s["config_hash"]:
         raise ValueError("Invalid inspection configuration/budget.")
@@ -83,7 +100,7 @@ def load_state(directory: Path) -> dict:
         calls = record["calls"]
         if any(not isinstance(c, dict) for c in calls):
             raise ValueError("Invalid call record.")
-        if len(calls) > 3 or [c.get("phase") for c in calls] != list(PHASES[:len(calls)]):
+        if len(calls) > 3 or [c.get("phase") for c in calls] != list(phases[:len(calls)]):
             raise ValueError("Invalid inspection phase order.")
         if (record["status"] == "not_run") != (len(calls) == 0):
             raise ValueError("Missing or unexpected call reservation.")
@@ -118,12 +135,28 @@ def load_state(directory: Path) -> dict:
             call_ids.append(call["call_id"])
         if any(c["status"] != "returned" for c in calls[:-1]):
             raise ValueError("Cannot advance past an unresolved/failed request.")
-        # 最终输出必须来自完整持久化的回答阶段；定位 JSON 不能被误当答案。
-        usable = [c["response"] for c in calls if c["phase"] != "localize" and valid_answer(c["response"])]
+        # 最终输出必须来自完整持久化的回答阶段；定位/决策 JSON 不能被误当答案。
+        usable = [c["response"] for c in calls if c["phase"] in {"initial", "reread"} and valid_answer(c["response"])]
         expected = usable[-1] if usable else None
         if (record["answer"], record["finish_reason"]) != ((expected["answer"], "stop") if expected else (None, None)):
             raise ValueError("Final answer does not match the last valid saved response.")
-        if record["status"] in {"completed", "abstained"} and (len(calls) != 3 or not valid_answer(calls[-1]["response"])):
+        if adaptive:
+            # 所有工具动作必须能追溯至已保存且完整的 crop 决策；finish 不允许附带工具。
+            decision = recorded_decision(record)
+            if len(calls) >= 2 and not valid_answer(calls[0]["response"]):
+                raise ValueError("Adaptive decision requires a complete initial answer.")
+            if tools and (decision is None or decision.action != "crop"
+                          or tools[0].get("bbox") != decision.region.as_list()):
+                raise ValueError("Crop trace differs from the saved adaptive decision.")
+            finished = (decision is not None and decision.action == "finish"
+                        and len(calls) == 2 and not tools)
+            reread = (decision is not None and decision.action == "crop"
+                      and len(calls) == 3 and valid_answer(calls[-1]["response"]))
+            if record["status"] in {"completed", "abstained"}:
+                reason = "model_finish" if finished else "reread_completed"
+                if not (finished or reread) or record["reason"] != reason:
+                    raise ValueError("Adaptive completion does not match its action/answer.")
+        elif record["status"] in {"completed", "abstained"} and (len(calls) != 3 or not valid_answer(calls[-1]["response"])):
             raise ValueError("Incomplete inspection cannot be completed.")
         if record["status"] == "limited" and expected is None:
             raise ValueError("Limited inspection requires a retained complete answer.")
@@ -170,7 +203,7 @@ def _call(state: dict, record: dict, directory: Path, phase: str, request):
                                  unknown=exc.outcome_unknown)
     else:
         call.update(status="returned", response=response)
-        if phase != "localize" and valid_answer(response):
+        if phase in {"initial", "reread"} and valid_answer(response):
             record.update(answer=response["answer"], finish_reason="stop")
     call["elapsed_seconds"] = round(time.perf_counter() - started, 6)
     _save(directory, state)  # 写失败即退出，不能继续下一次外部请求。
@@ -180,17 +213,22 @@ def _call(state: dict, record: dict, directory: Path, phase: str, request):
 
 
 def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelConfig,
-              max_calls: int, *, resume: bool = False, ocr_directory: Path | None = None) -> dict:
+              max_calls: int, *, resume: bool = False, ocr_directory: Path | None = None,
+              adaptive: bool = False) -> dict:
     """每题最多三次模型调用、一次裁剪；无自动重试，不读取标准答案。
 
-    可选 ocr_directory 切换定位来源：加载冻结候选、选择编号、合并框；
+    adaptive=True 使用 C1：初答后决定 finish 或 crop；最多一次裁剪，
+    决策前为可能的重读预留额度；finish 不改写初答，也不证明其正确。
+    可选 ocr_directory 切换 B 定位来源：加载冻结候选、选择编号、合并框；
     不在计费运行中重做 OCR。无合适候选或选择无效时保留初答并记 limited。
     任何中断中的题在恢复时整体终止，跳过剩余阶段。已知完整初答仍可
     作为 limited 输出；不明请求另以调用级 needs_review 标识并保留额度。
     """
+    if adaptive and ocr_directory is not None:
+        raise ValueError("C1 does not support --ocr-dir.")
     preflight(manifest, image_root)
     ocr_bundle = load_ocr_bundle(ocr_directory, manifest) if ocr_directory is not None else None
-    cfg, revision = configuration(config, max_calls, ocr_bundle), code_hash()
+    cfg, revision = configuration(config, max_calls, ocr_bundle, adaptive=adaptive), code_hash()
     directory.mkdir(parents=True, exist_ok=True)
     with run_lock(directory):
         if resume:
@@ -213,7 +251,7 @@ def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelCo
                 raise ValueError("Run directory is not empty; use --resume or a new directory.")
             if ocr_bundle is not None:
                 write_checked(directory / "ocr-inputs.json", ocr_bundle)
-            s = {"schema_version": "inspection-v1", "run_id": directory.name, "manifest": manifest,
+            s = {"schema_version": "adaptive-v1" if adaptive else "inspection-v1", "run_id": directory.name, "manifest": manifest,
                  "config": cfg, "config_hash": content_hash(cfg), "code_hash": revision, "created_at": _now(),
                  "calls_reserved": 0, "stop_reason": None,
                  "records": {x["sample_id"]: {"status": "not_run", "answer": None, "finish_reason": None,
@@ -238,7 +276,10 @@ def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelCo
                 if max_calls - s["calls_reserved"] < 2:
                     raise StopInspection("insufficient_inspection_budget", halt=True)
                 selected = None
-                if ocr_bundle is None:
+                if adaptive:
+                    location = _call(s, record, directory, "decide",
+                                     lambda: decide_action(prepared, initial["answer"], config))
+                elif ocr_bundle is None:
                     location = _call(s, record, directory, "localize", lambda: locate_region(prepared, config))
                 else:
                     entry = ocr_bundle[item["sample_id"]]
@@ -249,14 +290,23 @@ def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelCo
                     location = _call(s, record, directory, "localize",
                                      lambda: select_ocr_candidates(prepared, payload, config))
                 if not valid_answer(location):
-                    raise StopInspection("invalid_localization_response")
+                    raise StopInspection("invalid_decision_response" if adaptive else "invalid_localization_response")
                 try:
-                    if ocr_bundle is None:
+                    if adaptive:
+                        decision = parse_decision(location["answer"])
+                        region = decision.region
+                    elif ocr_bundle is None:
                         region = parse_localization(location["answer"])
                     else:
                         selected, region = parse_selection(location["answer"], entry)
                 except ValueError:
-                    raise StopInspection("invalid_selection" if ocr_bundle is not None else "invalid_region") from None
+                    raise StopInspection("invalid_decision" if adaptive else
+                                         "invalid_selection" if ocr_bundle is not None else "invalid_region") from None
+                if adaptive and decision.action == "finish":
+                    record.update(status="abstained" if initial["answer"].strip().upper() == "UNKNOWN" else "completed",
+                                  reason="model_finish", elapsed_seconds=round(time.perf_counter() - started, 6))
+                    _save(directory, s)
+                    continue
                 if region is None:
                     raise StopInspection("no_suitable_candidates")
                 tool = {"tool": "crop", "status": "in_progress", "bbox": region.as_list(), "at": _now()}
@@ -276,6 +326,8 @@ def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelCo
                 if not valid_answer(final):
                     raise StopInspection("invalid_reread_response")
                 record["status"] = "abstained" if final["answer"].strip().upper() == "UNKNOWN" else "completed"
+                if adaptive:
+                    record["reason"] = "reread_completed"
             except StopInspection as exc:
                 record.update(status="limited" if record["answer"] is not None else
                               ("needs_review" if exc.unknown else "failed"), reason=exc.reason)
@@ -315,6 +367,13 @@ def summarize(state: dict) -> dict:
             "observed_sample_latency_seconds": {"observed_count": len(observed),
                 "mean": sum(observed) / len(observed) if observed else None, "max": max(observed) if observed else None},
             "monetary_cost": None, "stop_reason": state["stop_reason"]}
+    if state["config"]["strategy"] == "bounded_adaptive":
+        decisions = [recorded_decision(record) for record in records]
+        result.update(strategy="bounded_adaptive",
+                      decision_action_counts=dict(Counter(d.action for d in decisions if d is not None)),
+                      samples_without_valid_decision=sum(d is None for d in decisions),
+                      fallback_reason_counts=dict(Counter(r["reason"] for r in records
+                                                          if r["status"] in {"limited", "failed", "needs_review"})))
     if state["config"].get("localization_source") == "ocr_candidates":
         result.update(localization_source="ocr_candidates", ocr_bundle_hash=state["config"]["ocr_bundle_hash"],
                       ocr_preparation_seconds=state["config"]["ocr_preparation_seconds"],
@@ -322,10 +381,10 @@ def summarize(state: dict) -> dict:
     return result
 
 
-def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv: list[str] | None = None, *, adaptive: bool = False) -> int:
+    parser = argparse.ArgumentParser(description="C1 bounded finish/crop experiments" if adaptive else __doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("run", help="Preflight B by default; --execute makes billable requests")
+    run = commands.add_parser("run", help="Preflight by default; --execute makes billable requests")
     run.add_argument("--manifest", type=Path, required=True)
     run.add_argument("--image-root", type=Path, required=True)
     run.add_argument("--run-dir", type=Path, required=True)
@@ -333,15 +392,18 @@ def main(argv=None) -> int:
     run.add_argument("--execute", action="store_true")
     run.add_argument("--resume", action="store_true")
     run.add_argument("--ocr-dir", type=Path, help="Use verified precomputed OCR candidates instead of model bbox")
-    score = commands.add_parser("score", help="Offline B scoring and optional paired A comparison")
+    score = commands.add_parser("score", help="Offline scoring and optional paired A comparison")
     score.add_argument("--run-dir", type=Path, required=True)
     score.add_argument("--annotations", type=Path, required=True)
     score.add_argument("--baseline-run", type=Path)
     args = parser.parse_args(argv)
+    if adaptive and args.command == "run" and args.ocr_dir is not None:
+        parser.error("C1 does not support --ocr-dir.")
     try:
         if args.command == "score":
             from doclens.evaluation.inspection import score_run
-            result = score_run(args.run_dir, args.annotations, args.baseline_run)
+            result = score_run(args.run_dir, args.annotations, args.baseline_run,
+                               expected_strategy="bounded_adaptive" if adaptive else "fixed_inspection")
         else:
             manifest = load_manifest(args.manifest)
             if args.max_calls < 0:
@@ -349,11 +411,17 @@ def main(argv=None) -> int:
             preflight(manifest, args.image_root)
             bundle = load_ocr_bundle(args.ocr_dir, manifest) if args.ocr_dir is not None else None
             if args.execute:
-                result = run_batch(manifest, args.image_root, args.run_dir, load_config(), args.max_calls, resume=args.resume, ocr_directory=args.ocr_dir)
+                result = run_batch(manifest, args.image_root, args.run_dir, load_config(), args.max_calls, resume=args.resume, ocr_directory=args.ocr_dir, adaptive=adaptive)
             else:
-                result = {"mode": "preflight", "strategy": "fixed_inspection", "sample_count": len(manifest["samples"]),
+                result = {"mode": "preflight", "strategy": "bounded_adaptive" if adaptive else "fixed_inspection", "sample_count": len(manifest["samples"]),
                           "normal_path_calls": 3 * len(manifest["samples"]), "max_calls": args.max_calls, "api_calls": 0,
                           "note": "Account and saved-run compatibility are checked only during execution."}
+                if adaptive:
+                    result.pop("normal_path_calls")
+                    result.update(all_finish_calls=2 * len(manifest["samples"]),
+                                  all_crop_calls=3 * len(manifest["samples"]),
+                                  decision_protocol=ADAPTIVE_PROTOCOL,
+                                  budget_policy="Reserve decision plus reread capacity after each initial answer.")
                 if bundle is not None:
                     result["localization_source"] = "ocr_candidates"
                     result["ocr_bundle_hash"] = content_hash(bundle)
