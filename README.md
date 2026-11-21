@@ -39,3 +39,5 @@ A/B/C completed with EM 0.76 / 0.84 / 0.80 and ANLS 0.884762 / 0.920620 / 0.9183
 A used 50,042 tokens, B 190,695 and C 120,484. C used fewer tokens than B
 but showed no within-run correction benefit. The results record the A rerun
 after a connection failure, independent initial answers and comparison limits.
+
+For a local replay of the completed VAL50 runs, run `uv run --locked python examples/replay_val50.py` and open `runs/demo/val50.html`. The [iteration notes](docs/ITERATIONS.md) list the required local data and case selection options.
