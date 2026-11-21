@@ -8,12 +8,34 @@
 
 ## 接手时先看 / Current handoff
 
-- PR #7 已合并至 `bc1cc57`；当前开发分支 `feat/ocr-candidates`，I05.1 与 I05.2 尚未提交。历史 I04.x 均已合并；下方记录保留当时状态。
-- **最新 I05.2**：本地 OCR 候选已接入 B 可选定位源：初答 → 模型选编号 → 本地框并集裁剪 → 重答。133 项离线测试通过，开发者完成 15 题真实诊断并已核验：45 次调用，纠正 1 题、退化 1 题，最终 EM 11/15、ANLS 0.733333；111,359 tokens，比旧 B 多 87.9%。保留可选变体，不替换默认 B。见 [结果与分析](experiments/OCR-SELECTION-RESULTS.md)。
-- I05.1 已完成 15 图本地 OCR，12.329740 秒、无 API 调用。发现漏行/标题及手写误读，选择可显式放弃；初答保留不代表正确。
-- 历史 I04.2：15 题初答→最终 EM 11/15→12/15、纠正 1 题且零 EM 退化，完整局部证据 8/15。这是训练集诊断结果，不是保留验证集结果。C 自适应循环仍待实现。
+- PR #8 已合并至 `d3b657b`，本地 main/origin/main 与 GitHub 合并记录一致且起点干净；I05.1/I05.2 已合并，不再待提交。
+- **最新 I06.2**：分支 `feat/adaptive-inspection`，C1 单题真实 finish 链路已核验；新 20 题 train 实验已完成并核验：17 finish、3 crop、43 次请求，EM=0.90、ANLS=0.993889，全部最终答案与初答相同，47,627 tokens。157 项离线测试已通过；尚未提交或推送。
+- C1：初答 → 决策 → 直接结束或一次裁剪重答。正常 2/3 次调用；决策前预留重读额度。状态、动作、预算及离线评分已接通，不含 OCR 自适应分支或多轮循环。
+- 四组历史 B/OCR 报告重算一致，原始产物未修改。单题已正确回答并 finish：2 次请求、2,358 tokens，ANLS=EM=1。20 题真实 crop 分支也已核验；下一步建议收尾提交 C1，再冻结验证集做 A/B/C 对照。见 [I06.2 结果](experiments/ADAPTIVE-DEV20-5016-RESULTS.md)。
+- 历史 OCR 诊断：EM 11/15、ANLS 0.733333，纠正/退化各 1，111,359 tokens；保留可选变体，不替换默认 B。见 [结果](experiments/OCR-SELECTION-RESULTS.md)。
 
-**English handoff:** I05.1/I05.2 are uncommitted on `feat/ocr-candidates`, based on merged PR #7. Local OCR preparation and optional candidate-ID selection in B are implemented; 133 offline tests and the 15-question preflight pass. The developer completed the real diagnostic: 45 requests, EM 11/15, ANLS 0.733333, one correction and one regression, 111,359 tokens. Traces and scores are verified. Keep OCR optional and define bounded C next; see the results report.
+**English handoff:** PR #8 merged at `d3b657b`. C1 is implemented on `feat/adaptive-inspection`: unchanged initial answer, one finish/crop decision, optional single crop/reread, separate state/report schemas, and grouped action metrics. All 157 offline tests and the single-question preflight pass; four historical B/OCR reports reproduce unchanged. The real C smoke test passed: correct date, finish, two calls and 2,358 tokens. The new 20-page train run completed: 17 finish, 3 crop, 43 calls, unchanged EM 0.90 / ANLS 0.993889, 47,627 tokens. Traces, scores and all crop hashes are verified. Next recommendation: commit C1 and freeze held-out A/B/C evaluation. No commit or push yet; OCR routing and repeated loops remain future work.
+
+## I06.2 — 单题核验与新 20 题开发清单（2026-11-21）
+
+**真实批量结果已核验**：20/20 完成，17 finish、3 crop，43 次请求；所有最终答案与初答相同。EM=18/20、ANLS=0.993889，纠正/退化均为 0；47,627 tokens，为本次初答阶段的 2.49 倍。两道非精确匹配分别涉及末尾句点与姓名 B/R 差异；三次裁剪中邮编行存在下沿截断。源码/输入、重算评分和裁剪摘要均一致，无新增请求或源码变化。详见 [结果分析](experiments/ADAPTIVE-DEV20-5016-RESULTS.md)。以下保留准备时记录。
+
+- 单题 30614：初答 March 16, 1953，决策 finish，最终答案不变；ANLS=EM=1。2 次请求、2,358 tokens、3.168819 秒，没有裁剪或重答。
+- 核验状态、源码/图像摘要与离线重算评分一致；原始运行不改写，核验未新增请求。只验证真实 finish 分支，不能声称 C 的 crop 已经过真实验证。
+- 保持源码、提示词、模型设置和评分规则不变，排除 pilot/DEV50 全部 55 页，seed=5016 从其余 10,139 页抽 20 页、每页一题；不根据答案、题型或表现选择。
+- 新增可提交 selection 元数据与实验说明；本地清单冻结，20 图预检通过，图片内容摘要与既有 55 页无重合。重排标注行仍得到同样的选题结果。
+- 下一步由开发者执行 C20，最多 60 次请求，正常 40–60 次；之后分析错误却 finish、crop 证据覆盖、纠正/误改及决策用量。见 [I06.2](experiments/ADAPTIVE-DEV20-5016.md)。当前无该批真实结果。
+
+## I06.1 — C1 有界自适应查看（2026-11-21）
+
+以下保留实现时记录；后续单题核验结果见上方 I06.2。
+
+- 新增 adaptive.py 命令入口与 adaptive_policy.py 严格动作契约；只允许 finish/crop，finish 不能改写初答，决策 JSON 不能充当答案。
+- 共享 B 的预算、原子保存、恢复与图像工具；独立 adaptive-v1 / adaptive-report-v1，最多三次请求和一次裁剪，拒绝 C1 与 OCR 模式混用。
+- 模型决策接收原图、问题和初答；重答仍只接收原问题与整页/局部图，参考答案只在离线评分中读取。
+- 报告增加动作数量与分组评分；与 A 配对使用 C 字段。A/B 原请求和历史报告格式保留。
+- 新增 24 项离线回归测试，共 157 项通过；四组历史报告复制到临时目录重算完全一致。30614 单题预检通过、api_calls=0；真实实验待开发者执行。
+- 已更新 [执行说明](experiments/ADAPTIVE-INSPECTION.md)、双语指南和项目入口。下一步先做真实链路核验，再选新数据；本轮没有准确率收益结论。
 
 ## I05.2 — OCR 候选选择与重读（2026-11-20）
 

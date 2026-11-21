@@ -2,6 +2,8 @@
 
 [中文指南](../design/README.zh-CN.md) · [English guide](../design/README.en.md) · [数据与评分](../data/README.md) · [迭代交接](../ITERATIONS.md)
 
+最新开发：C1 finish/crop 有界决策已实现，157 项离线测试通过，真实 C 单题正确回答并 finish（2 次请求）；[新 20 题实验](ADAPTIVE-DEV20-5016-RESULTS.md)已核验：17 finish、3 crop、43 次请求，答案全部不变，EM=0.90、ANLS=0.993889。见 [C1 命令与状态约定](ADAPTIVE-INSPECTION.md)。下方 A/B 章节保留对应迭代的历史范围和结果。
+
 最新运行：[50 题训练集开发基线 / DEV50-5015](DEV50-5015.md)已完成并核验，ANLS=0.868、EM=0.82；见[结果与九题分析](DEV50-5015-RESULTS.md)。
 
 B 固定区域查看及 50 题对照已核验：139 次调用，39 题完成查看、11 题定位坐标无效；最终 ANLS=0.862167、EM=0.80，未观察到净评分提升。见 [B 结果与变化分析](DEV50-5015-B-RESULTS.md)，实现、命令及状态约定见 [I04](FIXED-INSPECTION.md)。以下命令继续描述 A 基线；B 使用独立入口和状态格式。
