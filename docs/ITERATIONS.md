@@ -8,14 +8,15 @@
 
 ## 接手时先看 / Current handoff
 
-- PR #10 已合并至 `f3780ce`，本地 main 与 origin/main 跟踪引用一致，起点工作区干净；当前分支 `fix/reread-answer-guard`，本轮尚未提交。
-- **最新 I08**：B/C 重读若只包含引号与空白，保留原初答、记 limited / quote_only_reread_response；原始响应与调用用量仍保存。无额外模型请求或自动重试。
-- 新运行记录 `reread_acceptance_policy=reject_quote_only_v1`；旧记录缺字段时沿用旧接受规则，历史评分不变。旧运行不能以新配置恢复，真实试验须另建目录。
-- 160 项离线测试通过；VAL50 旧 B/C 报告在临时副本重算完全一致，原三组九个 JSON 文件摘要未变。未执行新真实模型实验。
-- I07 冻结结果保持 A/B/C EM=0.76/0.84/0.80；本次规则由验证集失败案例启发，不改写该结果，也不以历史回放声称新验证收益。
-- 下一步先审阅该小范围修复，再确定新样本验证或演示范围；不在本批反复调参。
+PR #11 已合并至 `24dae25`。当前分支为 `feat/offline-val50-replay`。
 
-**English handoff:** PR #10 is merged at f3780ce. I08 on fix/reread-answer-guard rejects quote-only reread responses locally, retaining the initial answer and recording a limited result. All 160 offline tests pass; historical VAL50 B/C scores and original artifacts remain unchanged. No paid calls or new accuracy claims. The versioned policy applies only to new B/C runs; legacy records retain their historical semantics.
+## I09 — 本地 VAL50 演示回放
+
+在仓库根目录运行 `uv run --locked python examples/replay_val50.py`，用浏览器打开 `runs/demo/val50.html`。可通过 `--ids 41686 62139 57248` 选择冻结清单中的题号。运行需要本机完整 VAL50 的 A 补跑、B/C 状态及对应原图。页面嵌入所选文档和答案，生成文件位于忽略目录。
+
+默认三题展示重读补全、图例选错行及只返回引号。页面并排呈现三种策略，包含调用数、执行状态、初答与最终答案、C 决策和可展开的原图。每个局部从记录重建并核对像素框及摘要。回放使用实验产生时的最终答案。
+
+已生成默认页面并校验三个题号、九张策略卡片、七张嵌入图像；160 项离线测试通过。原图现按保存的实际像素框叠加 B/C 选区，可与卡片中的局部图对照。浏览器排版与队友机器上的复现仍待人工验收。
 
 ## I08 — 重读仅引号响应的保守回退（2026-11-22）
 
