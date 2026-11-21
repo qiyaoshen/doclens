@@ -137,3 +137,5 @@ All 63 offline tests pass. Adaptive tools, B/C comparisons and large-scale execu
 Localization protocol v2 is implemented; 107 offline tests pass. The 15-question diagnostic completed: all coordinates/crops were valid, but evidence coverage remains weak and re-reading gave no net score gain. See [protocol and diagnostic commands](LOCALIZATION-V2.md).
 
 I04.2 revises only the evidence-localization prompt; 107 offline tests pass. The same 15-question diagnostic is verified: EM 11/15→12/15 with one correction, and complete crop evidence 3→8/15 by qualitative review; see [execution plan](LOCALIZATION-V2.md).
+
+I05.1 local OCR preparation is complete. I05.2 adds optional OCR candidate selection to B; 133 offline tests and the 15-question preflight pass, with real QA results now verified: final EM 11/15, one correction and one regression, and 111,359 tokens; see [results](OCR-SELECTION-RESULTS.md). See [OCR preparation](OCR-CANDIDATES.md) and [selection commands](OCR-SELECTION.md).

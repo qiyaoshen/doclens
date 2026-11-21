@@ -1,5 +1,9 @@
 # DocLens usage and architecture guide
 
+> I05.2: local OCR and optional candidate-ID selection in B are implemented; 133 offline tests pass. The real diagnostic is verified: EM 11/15, one correction and one regression, with higher token usage; see [results](../experiments/OCR-SELECTION-RESULTS.md). Adaptive C remains planned. See [experiment instructions](../experiments/OCR-SELECTION.md).
+
+
+
 [中文](README.zh-CN.md) · [Editable diagrams (English, three pages)](doclens.en.drawio) · [Chinese diagrams](doclens.zh-CN.drawio)
 
 Navigation: [Requirements](#project-goals-and-requirements) · [Status](#feature-status) · [Quick start](#quick-start) · [Example](#complete-example) · [Architecture](#module-responsibilities-and-boundaries) · [Current layout](#current-repository-layout) · [Troubleshooting](#troubleshooting) · [Collaboration](#team-and-collaboration)
@@ -10,7 +14,7 @@ This document covers **current usage and the target design**. Current implementa
 Single-image, single-request QA now uses reusable modules in `src/doclens/`, preserving `baseline.py` and adding offline unit/regression tests.
 The initial example is historical; the developer also completed one real I03 request on the synthetic image, with persistence and scoring verified in the handoff notes. I02 adds original single-page DocVQA adapters, reference isolation and offline ANLS/EM reports; see [data and scoring](../data/README.md).
 I03 adds frozen manifests, sequential baseline batches, call caps, atomic state/recovery and manifest scoring; see [experiment commands](../experiments/README.md).
-[B fixed inspection](../experiments/FIXED-INSPECTION.md) is implemented and tested offline; the real smoke test and [50-question comparison](../experiments/DEV50-5015-B-RESULTS.md) completed. B scored ANLS 0.862167 / EM 0.80, with 39 completed inspections and 11 invalid-coordinate fallbacks; no net score gain was observed. OCR, C adaptive decisions and the demo remain planned. The five-question pilot and a [50-question training baseline](../experiments/DEV50-5015-RESULTS.md) completed; the latter scored ANLS 0.868 and EM 0.82. Held-out evaluation remains pending.
+[B fixed inspection](../experiments/FIXED-INSPECTION.md) is implemented and tested offline; the real smoke test and [50-question comparison](../experiments/DEV50-5015-B-RESULTS.md) completed. B scored ANLS 0.862167 / EM 0.80, with 39 completed inspections and 11 invalid-coordinate fallbacks; no net score gain was observed. Local OCR and optional candidate selection are implemented; C adaptive decisions and the demo remain planned. The five-question pilot and a [50-question training baseline](../experiments/DEV50-5015-RESULTS.md) completed; the latter scored ANLS 0.868 and EM 0.82. Held-out evaluation remains pending.
 
 Open a `.drawio` file in draw.io / diagrams.net and switch between its three page tabs:
 1. Core architecture;
@@ -61,14 +65,14 @@ and business approval are outside the current scope.
 | Single request to the official DeepSeek endpoint | Implemented; initial connection test and one real I03 synthetic-image run verified |
 | JSON answer, model, finish reason, latency and usage | Implemented; terminal output |
 | Automatic persistence, batch scheduling and recovery | Sequential baseline runs, call caps and conservative recovery implemented; concurrency and global token/money caps planned |
-| Region localization, crop/resize and OCR | Localization, strict region validation and crop/resize implemented; real single-question integration verified; OCR planned |
+| Region localization, crop/resize and OCR | Localization, strict region validation and crop/resize implemented; real single-question integration verified; local OCR and optional candidate selection implemented |
 | B fixed inspection and C adaptive tool loop | B implemented with per-call budgets/persistence/recovery; C planned |
 | DocVQA preparation, ANLS/EM scoring and comparison reports | JSON adapters, isolated references and offline single-pass scoring implemented; frozen manifests implemented; 50-question development baseline and case review verified; within-B revisions and A/B paired reports implemented; 50-question B verified with no net score gain; held-out evaluation pending |
 | Candidate-region and trace demo | Planned |
-| Automated unit and regression suites | 107 offline tests passing, including crop/tool, per-call recovery and paired-scoring tests |
+| Automated unit and regression suites | 133 offline tests passing, including OCR selection, crop/tool, per-call recovery and paired-scoring tests |
 
 Current limits are **at most 20 MiB** and **at most 8192 pixels per side**. Validation uses file content, not just the extension.
-The program reads an image; it does not accept PDFs/multi-page documents or run local OCR.
+The program reads single images, not PDFs/multi-page documents. Optional local OCR preparation uses Tesseract; the single-pass baseline remains image-based.
 
 ## Quick start
 
@@ -540,7 +544,7 @@ uv run --locked doclens --image examples/sample_document.png --question "What is
 | Empty `answer` or non-`stop` response with exit code 0 | The current script may only warn; inspect JSON and stderr rather than relying solely on the exit code |
 | `UNKNOWN` or a wrong answer | This is a model result, not necessarily a crash; inspect the image and question. Automatic re-reading is not implemented and correctness is not guaranteed |
 | No result files | The original single-question entry prints only; batch execution saves state.json and score generates prediction/report files; see the experiment guide |
-| No OCR, adaptive tools or demo | These remain planned |
+| No OCR backend, adaptive loop or demo | Install Tesseract for optional OCR; adaptive C and the demo remain planned |
 
 ## Team and collaboration
 
@@ -567,7 +571,7 @@ The offline baseline suite exists; add relevant tests for new features rather th
 1. **I01 implemented:** Refactor the baseline into reusable modules while preserving A's behavior/settings and add offline regression tests.
 2. **I02 implemented:** reference isolation and offline scoring. **I03 implemented:** frozen manifests, sequential batches, recovery and call caps. Global token/money caps remain planned.
 3. **I04 implemented locally:** fixed inspection B and paired scoring; real smoke and 50-question comparison verified; improve localization protocol reliability and assess evidence coverage before scaling.
-4. Implement C's bounded tool loop, then integrate OCR and measure its contribution.
+4. Evaluate B's OCR-selection variant, then implement C's bounded tool loop and measure its contribution.
 5. Complete region/trace visualization, frozen experiments and the course report.
 
 Final deliverables: runnable code and locked environment; data acquisition/version instructions;

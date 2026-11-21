@@ -8,19 +8,29 @@
 
 ## 接手时先看 / Current handoff
 
-- **最新 I04.2**：完整证据选区提示词已修订，107 项离线测试通过，15 题真实诊断已核验：45 次调用、全部裁剪成功；初答→最终 EM 11/15→12/15，纠正 14568，零 EM 退化。完整局部证据 8/15（上轮 3/15），仍有 4 个不完整框、3 个错区。仅定位提示词变化，坐标协议仍 v2；新目录 `runs/docvqa-evidence-prompt-diag15`、最多 45 次请求。见 [I04.2 执行方案](experiments/LOCALIZATION-V2.md)。
+- PR #7 已合并至 `bc1cc57`；当前开发分支 `feat/ocr-candidates`，I05.1 与 I05.2 尚未提交。历史 I04.x 均已合并；下方记录保留当时状态。
+- **最新 I05.2**：本地 OCR 候选已接入 B 可选定位源：初答 → 模型选编号 → 本地框并集裁剪 → 重答。133 项离线测试通过，开发者完成 15 题真实诊断并已核验：45 次调用，纠正 1 题、退化 1 题，最终 EM 11/15、ANLS 0.733333；111,359 tokens，比旧 B 多 87.9%。保留可选变体，不替换默认 B。见 [结果与分析](experiments/OCR-SELECTION-RESULTS.md)。
+- I05.1 已完成 15 图本地 OCR，12.329740 秒、无 API 调用。发现漏行/标题及手写误读，选择可显式放弃；初答保留不代表正确。
+- 历史 I04.2：15 题初答→最终 EM 11/15→12/15、纠正 1 题且零 EM 退化，完整局部证据 8/15。这是训练集诊断结果，不是保留验证集结果。C 自适应循环仍待实现。
 
-- **上一轮 I04.1**：坐标协议 v2 已实现，107 项离线测试通过；15 题真实诊断已核验：45 次调用，15/15 坐标与裁剪通过（含原 11 道失败题）；14 completed、1 abstained。完整局部证据仅 3 题，其余存在截断/错区。见 [协议、诊断与命令](experiments/LOCALIZATION-V2.md)。旧 50 题结果保持不变，不能在新代码下恢复旧运行。
+**English handoff:** I05.1/I05.2 are uncommitted on `feat/ocr-candidates`, based on merged PR #7. Local OCR preparation and optional candidate-ID selection in B are implemented; 133 offline tests and the 15-question preflight pass. The developer completed the real diagnostic: 45 requests, EM 11/15, ANLS 0.733333, one correction and one regression, 111,359 tokens. Traces and scores are verified. Keep OCR optional and define bounded C next; see the results report.
 
-- I03.2 已通过 [PR #6](https://github.com/qiyaoshen/doclens/pull/6) 合并至 `11ebdef`；GitHub 合并记录与本地 main 一致，起始工作区干净。
-- 当前任务：**I04 — B 固定区域查看与对照评分**；分支 `feat/fixed-inspection`，起点 `11ebdef`。本地实现和 99 项离线测试通过，尚未提交。
-- 已实现：初答 → 模型定位 → 严格校验/裁剪 → 整页与局部共同重答；三阶段逐请求记账、预算、原子保存、保守恢复，以及 B 自身修正率和独立 A/B 配对报告。
-- B 单题真实运行已核验：题号 30614，三次请求和一次裁剪全部完成；初答/重答均为 March 16, 1953，ANLS=EM=1；3,456 tokens、4.779202 秒。定位与原图底部日期一致；本题初答已正确，无纠错收益结论。
-- 50 题 B 已核验：139 次调用、157,874 tokens，39 题完成查看、11 题坐标校验失败保留初答；初答→最终 ANLS 0.869667→0.862167、EM 0.82→0.80，EM 纠正 0/9、退化 1/41，另有一题 ANLS 部分改善。详见 [B 结果](experiments/DEV50-5015-B-RESULTS.md)。
-- 下一步：保留本轮 B 候选基线，评估 OCR/版面候选区域作为独立变体；随后安排更广范围验证。当前没有净评分收益；不把历史 A→B 的初答波动算作裁剪纠错。
-- 历史 A 开发基线：50/50 完成，ANLS=0.868、EM=0.82、50,788 tokens；完整结果保持原样，见 [DEV50](experiments/DEV50-5015-RESULTS.md)。源码变化后可离线评分旧状态，但不可在新源码下恢复旧运行。
+## I05.2 — OCR 候选选择与重读（2026-11-20）
 
-**English handoff:** PR #6 merged at `11ebdef`. I04 is implemented locally on `feat/fixed-inspection`, with 99 offline tests passing. B has initial/localize/crop/reread, per-request persistence/budgeting, conservative recovery, retained-answer scoring and A/B pairing. The real smoke test for question 30614 completed and was verified: both answers match, 3 calls, 3,456 tokens, 4.779202 s. The crop correctly contains the bottom date and reproduces the saved hash. There is no accuracy-gain evidence from this already-correct case. See [fixed inspection](experiments/FIXED-INSPECTION.md). The subsequent 50-question B comparison completed and was verified: 139 calls, 157,874 tokens, 39 completed inspections and 11 invalid-coordinate fallbacks. Final ANLS 0.862167 / EM 0.80 versus initial 0.869667 / 0.82; no net gain. See [B results](experiments/DEV50-5015-B-RESULTS.md). I04.1 now implements an explicit normalized_1000 protocol with 107 offline tests passing; the 15-question real diagnostic is verified: 45 calls, all coordinates/crops valid, 14 completed and one abstention. Initial→final EM 11/15→10/15; qualitative review finds complete target evidence in only 3 crops. I04.2 now revises only the localization prompt; 107 tests and the same 15-question preflight pass. The real diagnostic now completed: 45 calls, 59,265 tokens, initial→final EM 11/15→12/15, one correction and no EM regressions. Complete crop evidence improved 3→8/15, with remaining wrong/partial regions. Next: evaluate OCR/layout candidates as a separate variant. Changes are not yet committed.
+**真实运行已核验**：45 次请求与全部 15 裁剪成功；初答→最终 EM 11/15→11/15，ANLS 0.777778→0.733333。7112 纠正、11113 按指标退化（问法/参考范围有歧义）；完整局部证据 11/15，但不等于正确重答。总 token 增加 87.9%，未估算金额。状态、源码、图像、全部裁剪和离线重算评分一致。核验没有追加请求或修改源码；详见 [结果文档](experiments/OCR-SELECTION-RESULTS.md)。以下保留执行前记录。
+
+- 新增 `ocr_selection.py`，从原 TSV 核验候选、限制输入规模、解析严格编号列表；不读取参考答案。
+- B 增加 `--ocr-dir`；沿用初答、裁剪和重答，第二阶段改为整页＋候选选编号。保留默认 bbox 流程，使用独立运行目录和协议标识。
+- 候选快照、编号/框一致性、逐调用预算与恢复已接通；无合适候选、非法选择或超限保留初答，不追加修复请求。
+- 新增 17 项回归测试，总计 133 项通过。15 题候选与序列化输入均通过上限检查，api_calls=0；真实问答尚未执行。另将 I04.1/I04.2 状态复制到临时目录重算评分，与原预测和报告完全一致；历史运行文件未改写。
+- 实验说明、产物、预算、回退与限制见 [I05.2](experiments/OCR-SELECTION.md)。下一步先运行诊断，检查 OCR 缺失时的放弃情况，以及选错行是否改善；不预设有收益。
+
+## I05.1 — 本地 OCR 与候选区域（2026-11-20）
+
+- 新增 tools/ocr.py 和 ocr_candidates.py；仅本地处理，无新的付费模型调用、Python 依赖或 A/B 行为修改。
+- Tesseract 5.5.4 已安装；冻结字节输入、严格 TSV、行/段落候选 ID、像素框并集及独立批处理产物。无自动重试或恢复，完整/失败/中断状态明确。
+- 新增 9 项离线测试，共 116 项通过；真实 15 图完成，5,386 词、1,208 候选，耗时合计 12.329740 秒。两个手工选择候选的裁剪已核验，仅作工具检查。
+- 限制：OCR 漏行/标题、手写误读及跨列分组；模型选 ID、无候选回退和自动问答对照尚未实现。版本、命令、环境及诊断见 [I05.1](experiments/OCR-CANDIDATES.md)。
 
 ## I04.2 — 完整证据选区提示词（2026-11-20，真实诊断已核验）
 
