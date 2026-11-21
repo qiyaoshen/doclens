@@ -163,9 +163,19 @@ DECIDE_PROMPT = (
 )
 
 
-def decide_action(prepared: PreparedInput, initial_answer: str, config: ModelConfig) -> QAResult:
+C2_DECIDE_PROMPT = DECIDE_PROMPT + (
+    " Before deciding, locate the question's target label or entity on the page, then trace "
+    "its row, column or sentence to the proposed value. Check digits against that exact field. "
+    "If a nearby alternative is plausible and magnification could distinguish them, crop the "
+    "target label together with its value and enough neighboring context to disambiguate. "
+    "When the link and value are legible, finish. Minor punctuation alone need not trigger a crop."
+)
+
+
+def decide_action(prepared: PreparedInput, initial_answer: str, config: ModelConfig,
+                  *, evidence_check: bool = False) -> QAResult:
     """一次决策请求：原图、原问题与初答；不接收标准答案或人工诊断。"""
     from dataclasses import replace
     import json
     payload = json.dumps({"question": prepared.question, "initial_answer": initial_answer}, ensure_ascii=False)
-    return _request(replace(prepared, question=payload), config, DECIDE_PROMPT, [prepared.image_url])
+    return _request(replace(prepared, question=payload), config, C2_DECIDE_PROMPT if evidence_check else DECIDE_PROMPT, [prepared.image_url])
