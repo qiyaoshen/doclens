@@ -1,0 +1,34 @@
+{
+  "seed": 5018,
+  "sample_ids": [
+    "63506",
+    "63698",
+    "59650",
+    "4964",
+    "444",
+    "5934",
+    "58502",
+    "61165",
+    "41716",
+    "61619",
+    "64865",
+    "50800",
+    "51241",
+    "231",
+    "58377",
+    "15155",
+    "60633",
+    "63243",
+    "51160",
+    "57029"
+  ],
+  "manifest_hash": "2cc7cb9177aae33d3cf3d17a1033d7947a4189904abb953266e3877bbdf47427",
+  "manifest_path": "runs/manifests/docvqa-paired-val20-5018.json",
+  "annotation_sha256": "2bbf447a9b187ef65c76ea8d08d6d941c5a938f2de4bc89da33f9925a8b41a9d",
+  "excluded_pages": 125,
+  "code_hash": "ecf1a0f9fa1048388ca878145328b611686a928ba1558190c1d1793f9125684c",
+  "prompt_hashes": [
+    "a370e39f7febc4d7f6517ac8f41881ade74211cae38d8af7041ecdc2fe09f90a",
+    "0f0a869500ad3be84c64be9ae18f80bbfa9a117deb026e2e0efffad42df3829f"
+  ]
+}
