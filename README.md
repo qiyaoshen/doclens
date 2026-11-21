@@ -33,3 +33,9 @@ completed: 17 finish, 3 crop, and unchanged answers (EM 0.90, ANLS 0.993889).
 See the [C1 guide](docs/experiments/ADAPTIVE-INSPECTION.md).
 The optional OCR-selection variant showed no net EM gain and higher token usage
 in its diagnostic; see [results](docs/experiments/OCR-SELECTION-RESULTS.md).
+
+Latest [50-page validation results](docs/experiments/VAL50-ABC-5017-RESULTS.md):
+A/B/C completed with EM 0.76 / 0.84 / 0.80 and ANLS 0.884762 / 0.920620 / 0.918367.
+A used 50,042 tokens, B 190,695 and C 120,484. C used fewer tokens than B
+but showed no within-run correction benefit. The results record the A rerun
+after a connection failure, independent initial answers and comparison limits.

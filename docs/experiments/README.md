@@ -2,6 +2,8 @@
 
 [中文指南](../design/README.zh-CN.md) · [English guide](../design/README.en.md) · [数据与评分](../data/README.md) · [迭代交接](../ITERATIONS.md)
 
+最新验证：[I07 完整 A/B/C 结果](VAL50-ABC-5017-RESULTS.md)。A 补跑已核验，三组 EM=0.76/0.84/0.80、ANLS=0.884762/0.920620/0.918367。新配对报告保存在独立 analysis 目录；原 B/C 报告仍关联失败 A，不作为完整对照。[冻结协议](VAL50-ABC-5017.md)及全部原始产物保留；无中途调参。
+
 最新开发：C1 finish/crop 有界决策已实现，157 项离线测试通过，真实 C 单题正确回答并 finish（2 次请求）；[新 20 题实验](ADAPTIVE-DEV20-5016-RESULTS.md)已核验：17 finish、3 crop、43 次请求，答案全部不变，EM=0.90、ANLS=0.993889。见 [C1 命令与状态约定](ADAPTIVE-INSPECTION.md)。下方 A/B 章节保留对应迭代的历史范围和结果。
 
 最新运行：[50 题训练集开发基线 / DEV50-5015](DEV50-5015.md)已完成并核验，ANLS=0.868、EM=0.82；见[结果与九题分析](DEV50-5015-RESULTS.md)。
