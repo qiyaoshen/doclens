@@ -1,5 +1,7 @@
 # DocLens 使用指南与架构设计
 
+> I08：新 B/C 运行拒绝仅含引号的重答并保留初答，记录 limited；历史记录仍按旧规则评分。160 项离线测试通过，无新真实实验。该规则不验证事实，且不支持以纯引号作为有效重答。详见[交接记录](../ITERATIONS.md)。
+
 > I07：A 补跑完成，50 题 A/B/C 完整结果已核验：EM=0.76/0.84/0.80，ANLS=0.884762/0.920620/0.918367。独立初答差异不等于工具收益，原失败 A 保留。见[完整结果与限制](../experiments/VAL50-ABC-5017-RESULTS.md)。
 
 > I06.1：C1 初答后的一次 finish/crop 决策已实现，最多三次请求、一次裁剪；157 项离线测试通过，真实单题已正确回答并 finish（2 次请求）；[新 20 题结果](../experiments/ADAPTIVE-DEV20-5016-RESULTS.md)已核验：17 finish、3 crop，答案不变，EM=0.90、ANLS=0.993889。OCR 自适应分支与多轮循环仍待实现。见 [C1 使用说明](../experiments/ADAPTIVE-INSPECTION.md)。

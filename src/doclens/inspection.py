@@ -24,6 +24,8 @@ from doclens.storage import content_hash, read_checked, run_lock, write_checked
 from doclens.tools.crop import CROP_SETTINGS, LOCALIZATION_PROTOCOL, crop_region, parse_localization
 
 PHASES = ("initial", "localize", "reread")
+REREAD_ACCEPTANCE_POLICY = "reject_quote_only_v1"
+
 STATUSES = {"not_run", "in_progress", "completed", "limited", "failed", "abstained", "needs_review"}
 
 
@@ -32,6 +34,7 @@ def configuration(config: ModelConfig, max_calls: int, ocr_bundle: dict | None =
     if adaptive and ocr_bundle is not None:
         raise ValueError("C1 does not support OCR candidate selection.")
     result = _configuration(config, max_calls)
+    result["reread_acceptance_policy"] = REREAD_ACCEPTANCE_POLICY
     if adaptive:
         result.update(strategy="bounded_adaptive", decision_prompt_hash=content_hash(DECIDE_PROMPT),
                       decision_protocol=ADAPTIVE_PROTOCOL, adaptive_settings=dict(ADAPTIVE_SETTINGS),
@@ -60,6 +63,23 @@ def valid_answer(response: dict | None) -> bool:
                 and isinstance(response.get("answer"), str) and response["answer"].strip())
 
 
+def accepted_reread(response: dict | None, config: dict) -> bool:
+    """新运行拒绝仅含引号的重答；旧记录缺少策略字段时保持历史行为。
+
+    只检查输出是否有内容，不验证事实。单字符、数字、数学符号、UNKNOWN
+    仍可接受；不删除有效答案的引号，也不访问问题、图像或参考答案。
+    """
+    if not valid_answer(response):
+        return False
+    policy = config.get("reread_acceptance_policy")
+    if policy is None:
+        return True
+    if policy != REREAD_ACCEPTANCE_POLICY:
+        raise ValueError("Unsupported reread acceptance policy.")
+    quotes = "\"'`‘’‚‛“”„‟«»‹›「」『』＂＇"
+    return any(not ch.isspace() and ch not in quotes for ch in response["answer"])
+
+
 def load_state(directory: Path) -> dict:
     """读取 B/C 账本并校验策略对应的阶段和终态；不猜测修复错误状态。"""
     s = read_checked(directory / "state.json")
@@ -78,6 +98,8 @@ def load_state(directory: Path) -> dict:
                      or config.get("adaptive_settings") != ADAPTIVE_SETTINGS
                      or "localization_source" in config):
         raise ValueError("Unsupported adaptive policy configuration.")
+    if config.get("reread_acceptance_policy") not in {None, REREAD_ACCEPTANCE_POLICY}:
+        raise ValueError("Unsupported reread acceptance policy.")
     budget = config.get("max_calls")
     if type(budget) is not int or budget < 0 or content_hash(config) != s["config_hash"]:
         raise ValueError("Invalid inspection configuration/budget.")
@@ -136,7 +158,8 @@ def load_state(directory: Path) -> dict:
         if any(c["status"] != "returned" for c in calls[:-1]):
             raise ValueError("Cannot advance past an unresolved/failed request.")
         # 最终输出必须来自完整持久化的回答阶段；定位/决策 JSON 不能被误当答案。
-        usable = [c["response"] for c in calls if c["phase"] in {"initial", "reread"} and valid_answer(c["response"])]
+        usable = [c["response"] for c in calls if (c["phase"] == "initial" and valid_answer(c["response"]))
+                  or (c["phase"] == "reread" and accepted_reread(c["response"], config))]
         expected = usable[-1] if usable else None
         if (record["answer"], record["finish_reason"]) != ((expected["answer"], "stop") if expected else (None, None)):
             raise ValueError("Final answer does not match the last valid saved response.")
@@ -151,12 +174,12 @@ def load_state(directory: Path) -> dict:
             finished = (decision is not None and decision.action == "finish"
                         and len(calls) == 2 and not tools)
             reread = (decision is not None and decision.action == "crop"
-                      and len(calls) == 3 and valid_answer(calls[-1]["response"]))
+                      and len(calls) == 3 and accepted_reread(calls[-1]["response"], config))
             if record["status"] in {"completed", "abstained"}:
                 reason = "model_finish" if finished else "reread_completed"
                 if not (finished or reread) or record["reason"] != reason:
                     raise ValueError("Adaptive completion does not match its action/answer.")
-        elif record["status"] in {"completed", "abstained"} and (len(calls) != 3 or not valid_answer(calls[-1]["response"])):
+        elif record["status"] in {"completed", "abstained"} and (len(calls) != 3 or not accepted_reread(calls[-1]["response"], config)):
             raise ValueError("Incomplete inspection cannot be completed.")
         if record["status"] == "limited" and expected is None:
             raise ValueError("Limited inspection requires a retained complete answer.")
@@ -203,7 +226,8 @@ def _call(state: dict, record: dict, directory: Path, phase: str, request):
                                  unknown=exc.outcome_unknown)
     else:
         call.update(status="returned", response=response)
-        if phase in {"initial", "reread"} and valid_answer(response):
+        if ((phase == "initial" and valid_answer(response))
+                or (phase == "reread" and accepted_reread(response, state["config"]))):
             record.update(answer=response["answer"], finish_reason="stop")
     call["elapsed_seconds"] = round(time.perf_counter() - started, 6)
     _save(directory, state)  # 写失败即退出，不能继续下一次外部请求。
@@ -325,6 +349,8 @@ def run_batch(manifest: dict, image_root: Path, directory: Path, config: ModelCo
                 final = _call(s, record, directory, "reread", lambda: reread_region(prepared, crop, config))
                 if not valid_answer(final):
                     raise StopInspection("invalid_reread_response")
+                if not accepted_reread(final, s["config"]):
+                    raise StopInspection("quote_only_reread_response")
                 record["status"] = "abstained" if final["answer"].strip().upper() == "UNKNOWN" else "completed"
                 if adaptive:
                     record["reason"] = "reread_completed"

@@ -8,14 +8,23 @@
 
 ## 接手时先看 / Current handoff
 
-- PR #9 已合并至 `164e308`；当前分支 `experiment/val50-abc-5017`，本轮协议、元数据和结果文档尚未提交。
-- **最新 I07（2026-11-22）**：A 补跑 50 题完成（49 completed、1 abstained），完整 A/B/C 的 EM=0.76/0.84/0.80、ANLS=0.884762/0.920620/0.918367。tokens=50,042/190,695/120,484。
-- B 自身初答→最终 EM 41→42，C 41→40；C 无自身纠错收益。相对独立 A 的 +8/+4 个百分点包含初答波动，不能全部算成工具增益。
-- 配置/源码/清单/原图和 A 重算评分通过；B/C 以新 A 在副本重配对，除 paired_baseline 外报告一致。新产物位于忽略目录 `runs/analysis/docvqa-val50-5017-complete/`，原四组记录及冻结元数据未改写。
-- 旧失败 A 的未知请求保留，实际顺序偏离已记录；原 B/C 报告仍绑定旧 A，不用于完整对照。分析没有新增 API 请求，源码仍为已通过 157 项测试的冻结版本。
-- 下一步先审阅并提交[完整实验结果](experiments/VAL50-ABC-5017-RESULTS.md)与交接记录，再确定答案可靠性检查或演示的开发范围；不再补跑本批，也不在本批调参后声称保留集收益。
+- PR #10 已合并至 `f3780ce`，本地 main 与 origin/main 跟踪引用一致，起点工作区干净；当前分支 `fix/reread-answer-guard`，本轮尚未提交。
+- **最新 I08**：B/C 重读若只包含引号与空白，保留原初答、记 limited / quote_only_reread_response；原始响应与调用用量仍保存。无额外模型请求或自动重试。
+- 新运行记录 `reread_acceptance_policy=reject_quote_only_v1`；旧记录缺字段时沿用旧接受规则，历史评分不变。旧运行不能以新配置恢复，真实试验须另建目录。
+- 160 项离线测试通过；VAL50 旧 B/C 报告在临时副本重算完全一致，原三组九个 JSON 文件摘要未变。未执行新真实模型实验。
+- I07 冻结结果保持 A/B/C EM=0.76/0.84/0.80；本次规则由验证集失败案例启发，不改写该结果，也不以历史回放声称新验证收益。
+- 下一步先审阅该小范围修复，再确定新样本验证或演示范围；不在本批反复调参。
 
-**English handoff:** The unchanged A replacement run is complete. A/B/C EM is 0.76/0.84/0.80 and ANLS 0.884762/0.920620/0.918367, using 50,042/190,695/120,484 tokens. B/C reports were re-paired against the replacement A in a separate ignored analysis directory. Original runs, selection and source remain untouched; no new API calls during analysis. Independent initial responses limit attribution to tools. Review/commit this experiment before selecting the next implementation scope.
+**English handoff:** PR #10 is merged at f3780ce. I08 on fix/reread-answer-guard rejects quote-only reread responses locally, retaining the initial answer and recording a limited result. All 160 offline tests pass; historical VAL50 B/C scores and original artifacts remain unchanged. No paid calls or new accuracy claims. The versioned policy applies only to new B/C runs; legacy records retain their historical semantics.
+
+## I08 — 重读仅引号响应的保守回退（2026-11-22）
+
+- 修改 inspection.py：新增 accepted_reread()，在响应持久化、终态判定和状态加载时使用同一接受规则。先保存原始响应和消耗，再以 limited 状态保留初答；无额外调用。
+- 仅拒绝由列举的英文/中文弯直引号、反引号和空白组成的重答。正常带引号文本、单字符、数字、中文、百分号/数学符号、UNKNOWN 继续按既有规则处理。初答、A、定位/决策 JSON 与提示词不变。
+- 局限：不是事实验证或通用质量检测；不会发现选错行或内容错误。若问题本身要求只回答引号，本规则也会拒绝该有效重答并保留初答；当前并不声称支持这种输出。UNKNOWN 仍表示有效拒答，不回退为强行作答。
+- 配置加入 reject_quote_only_v1，使恢复识别语义变化；无该字段的历史状态仍按旧规则解释，避免悄悄改变过去分数。未知策略版本拒绝加载。
+- 新增三项测试方法，覆盖 B/C 回退、原始响应保存、预算与恢复不重发、离线评分、旧记录兼容和短答案边界；总计 160 项通过。历史 VAL50 B/C 在副本重算报告完全一致，九个原始产物摘要不变。
+- 仅本地模拟测试与历史离线重算，无真实请求。该修复源于 I07 诊断，不回写冻结结果；未来效果需要新样本验证。
 
 ## I07 完整对照与 A 补跑核验（2026-11-22）
 

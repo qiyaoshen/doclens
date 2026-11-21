@@ -45,6 +45,47 @@ class InspectionTests(unittest.TestCase):
     def run_b(self,budget=3,resume=False):
         return run_batch(self.manifest,self.images,self.directory,self.config,budget,resume=resume)
 
+    def test_quote_only_reread_retains_initial_without_retry(self):
+        for adaptive in (False, True):
+            self.directory = self.root / ("guard-c" if adaptive else "guard-b")
+            self.reread.return_value = replace(self.answer, answer=" ‘ ’ ")
+            decision = replace(self.answer, answer='{"action":"crop","coordinate_space":"normalized_1000","bbox":[100,100,800,800]}')
+            with patch('doclens.inspection.decide_action', return_value=decision):
+                run_batch(self.manifest,self.images,self.directory,self.config,3,adaptive=adaptive)
+            state = load_state(self.directory); record = state['records']['1']
+            self.assertEqual(record['answer'], self.answer.answer)
+            self.assertEqual(record['status'], 'limited')
+            self.assertEqual(record['reason'], 'quote_only_reread_response')
+            self.assertEqual(record['calls'][-1]['response']['answer'], " ‘ ’ ")
+            self.assertEqual(state['calls_reserved'], 3)
+            self.assertEqual(score_run(self.directory,self.annotations)['exact_match'], 1)
+            with patch('doclens.inspection.answer_question', side_effect=AssertionError('retry')):
+                run_batch(self.manifest,self.images,self.directory,self.config,3,resume=True,adaptive=adaptive)
+
+    def test_legacy_quote_answer_keeps_historical_score(self):
+        from doclens.storage import content_hash
+        self.reread.return_value = replace(self.answer, answer="'")
+        self.run_b(); state = load_state(self.directory)
+        state['config'].pop('reread_acceptance_policy')
+        state['config_hash'] = content_hash(state['config'])
+        state['records']['1'].update(answer="'", status='completed', reason=None)
+        write_checked(self.directory/'state.json', state)
+        self.assertEqual(load_state(self.directory)['records']['1']['answer'], "'")
+        self.assertEqual(score_run(self.directory,self.annotations)['exact_match'], 0)
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            self.run_b(resume=True)
+
+    def test_reread_guard_preserves_short_symbol_and_quoted_answers(self):
+        from doclens.inspection import accepted_reread, REREAD_ACCEPTANCE_POLICY
+        cfg = {'reread_acceptance_policy': REREAD_ACCEPTANCE_POLICY}
+        for text in ['A', '0', '中', '%', '+', '.', 'UNKNOWN', "'Ozone bleaching'"]:
+            self.assertTrue(accepted_reread(replace(self.answer, answer=text).to_dict(), cfg))
+        for text in ["'", '"', '「」', '  “ ”  ', '']:
+            self.assertFalse(accepted_reread(replace(self.answer, answer=text).to_dict(), cfg))
+        self.assertFalse(accepted_reread(replace(self.answer, finish_reason='length').to_dict(), cfg))
+        with self.assertRaises(ValueError):
+            accepted_reread(self.answer.to_dict(), {'reread_acceptance_policy':'future'})
+
     def test_normal_three_calls_trace_and_no_secrets(self):
         result=self.run_b();self.assertEqual(result['calls_reserved'],3)
         self.assertEqual(result['known_token_subtotal']['total_tokens'],36)
