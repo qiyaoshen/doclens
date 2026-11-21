@@ -1,5 +1,7 @@
 # I04 — 固定区域查看 / Fixed inspection B
 
+> I08：新运行记录 `reread_acceptance_policy=reject_quote_only_v1`。重答只包含引号/空白时保留初答，状态 limited，原因 quote_only_reread_response；仍保存原响应与全部调用用量，无重试。旧记录缺字段时保持旧评分语义；旧运行不可用新源码/配置恢复，新试验必须新建目录。这是输出内容检查，不是正确性验证；纯引号作为合法答案的题目不适用。160 项离线测试通过，未新增真实实验。
+
 [实验入口](README.md) · [交接记录](../ITERATIONS.md) · [50 题 A 基线](DEV50-5015-RESULTS.md)
 
 2026-11-20：本地实现与 **99 项离线测试**通过；单题真实 B 的三次请求及一次裁剪完成并核验。分支 `feat/fixed-inspection`，起点 `11ebdef`（PR #6）。随后完成 [50 题 B 对照](DEV50-5015-B-RESULTS.md)：139 次调用，39 题完成查看、11 题坐标校验失败；最终 ANLS=0.862167、EM=0.80，未观察到净评分提升。

@@ -1,5 +1,7 @@
 # I06.1 — C1 有界自适应查看 / Bounded adaptive inspection
 
+> I08：新运行记录 `reread_acceptance_policy=reject_quote_only_v1`。重答只包含引号/空白时保留初答，状态 limited，原因 quote_only_reread_response；仍保存原响应与全部调用用量，无重试。旧记录缺字段时保持旧评分语义；旧运行不可用新源码/配置恢复，新试验必须新建目录。这是输出内容检查，不是正确性验证；纯引号作为合法答案的题目不适用。160 项离线测试通过，未新增真实实验。
+
 2026-11-21：PR #8 已合并至 `d3b657b`，本地 main 与 origin/main 一致且起点干净；从该提交创建 `feat/adaptive-inspection`。C1 已实现，157 项离线测试通过；单题预检 api_calls=0。开发者已执行真实单题并核验：初答日期正确、模型选择 finish，2 次调用、2,358 tokens、ANLS=EM=1；尚未提交或推送。
 
 ## 已核验的单题结果

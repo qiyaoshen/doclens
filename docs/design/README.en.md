@@ -1,5 +1,7 @@
 # DocLens usage and architecture guide
 
+> I08: New B/C runs reject quote-only rereads and retain the initial answer as limited. Legacy scoring is preserved; 160 offline tests pass, with no new real experiment. This does not verify facts and cannot accept a legitimate quote-only reread. See [handoff](../ITERATIONS.md).
+
 > I07: The A rerun completed; all 50-question A/B/C results are verified: EM 0.76/0.84/0.80, ANLS 0.884762/0.920620/0.918367. Independent initial-answer differences are not causal tool gains; the failed A is retained. See [complete results and limitations](../experiments/VAL50-ABC-5017-RESULTS.md).
 
 > I06.1: C1 supports one finish/crop decision after the initial answer, with at most three calls and one crop. All 157 offline tests pass; the real smoke test passed (correct date, finish, two calls). The [20-question batch](../experiments/ADAPTIVE-DEV20-5016-RESULTS.md) completed: 17 finish, 3 crop, unchanged EM 0.90 / ANLS 0.993889. OCR routing and repeated adaptive loops remain planned. See [C1 instructions](../experiments/ADAPTIVE-INSPECTION.md).
